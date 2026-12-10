@@ -1,0 +1,91 @@
+from qdrant_client import QdrantClient, models
+
+from configs.qdrant_config import QDRANT_CONFIG
+from configs.embedding_config import EMBEDDING_CONFIG
+
+
+class VectorStore:
+
+    def __init__(self):
+
+        self.collection_name = QDRANT_CONFIG["collection_name"]
+        self.vector_size = QDRANT_CONFIG["vector_size"]
+        self.batch_size = EMBEDDING_CONFIG["batch_size"]
+
+        self.client = QdrantClient(
+            path=QDRANT_CONFIG["storage_path"]
+        )
+
+        if not self.client.collection_exists(self.collection_name):
+
+            self.client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=models.VectorParams(
+                    size=self.vector_size,
+                    distance=models.Distance.COSINE
+                )
+            )
+
+    def store_chunks(self, chunks, vectors):
+
+        if len(chunks) != len(vectors):
+            raise ValueError(
+                "Number of chunks must match number of vectors."
+            )
+
+        if not chunks:
+            return 0
+
+        total_stored = 0
+
+        for start in range(0, len(chunks), self.batch_size):
+
+            batch_chunks = chunks[start:start + self.batch_size]
+            batch_vectors = vectors[start:start + self.batch_size]
+
+            points = []
+
+            for chunk, vector in zip(batch_chunks, batch_vectors):
+
+                metadata = chunk["metadata"]
+
+                if len(vector) != self.vector_size:
+                    raise ValueError("Unexpected vector dimensions.")
+
+                points.append(
+                    models.PointStruct(
+                        id=metadata["chunk_id"],
+                        vector=vector,
+                        payload={
+                            "content": chunk["content"],
+                            "metadata": metadata
+                        }
+                    )
+                )
+
+            self.client.upsert(
+                collection_name=self.collection_name,
+                points=points,
+                wait=True
+            )
+
+            total_stored += len(points)
+
+        return total_stored
+
+    def search_similar(self, query_vector, limit=5):
+
+        if len(query_vector) != self.vector_size:
+            raise ValueError("Unexpected query vector dimensions.")
+
+        results = self.client.query_points(
+            collection_name=self.collection_name,
+            query=query_vector,
+            limit=limit,
+            with_payload=True
+        )
+
+        return results.points
+
+    def close(self):
+        self.client.close()
