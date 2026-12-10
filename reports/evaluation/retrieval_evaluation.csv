@@ -1,0 +1,13 @@
+Query,Method,Precision@5,Recall@5,MRR,Retrieved Documents
+How does RAG reduce hallucinations using grounded context?,Dense,0.4,1.0,1.0,"grounding.pdf, rag.pdf, dense.pdf, rrf.pdf, neural.pdf"
+How does RAG reduce hallucinations using grounded context?,BM25,0.2,0.5,1.0,grounding.pdf
+How does RAG reduce hallucinations using grounded context?,Hybrid,0.4,1.0,1.0,"grounding.pdf, rag.pdf, dense.pdf, rrf.pdf, neural.pdf"
+Which keyword based ranking algorithm is used in information retrieval?,Dense,0.2,1.0,1.0,"bm25.pdf, rrf.pdf, dense.pdf, rag.pdf, python.pdf"
+Which keyword based ranking algorithm is used in information retrieval?,BM25,0.2,1.0,1.0,"bm25.pdf, python.pdf"
+Which keyword based ranking algorithm is used in information retrieval?,Hybrid,0.2,1.0,1.0,"bm25.pdf, python.pdf, rrf.pdf, dense.pdf, rag.pdf"
+How do vector embeddings identify semantically similar documents?,Dense,0.2,1.0,1.0,"dense.pdf, rag.pdf, grounding.pdf, bm25.pdf, rrf.pdf"
+How do vector embeddings identify semantically similar documents?,BM25,0.2,1.0,1.0,"dense.pdf, grounding.pdf"
+How do vector embeddings identify semantically similar documents?,Hybrid,0.2,1.0,1.0,"dense.pdf, grounding.pdf, rag.pdf, bm25.pdf, rrf.pdf"
+How are rankings from multiple retrieval systems combined?,Dense,0.2,1.0,1.0,"rrf.pdf, bm25.pdf, dense.pdf, rag.pdf, grounding.pdf"
+How are rankings from multiple retrieval systems combined?,BM25,0.2,1.0,1.0,"rrf.pdf, neural.pdf, bm25.pdf"
+How are rankings from multiple retrieval systems combined?,Hybrid,0.2,1.0,1.0,"rrf.pdf, bm25.pdf, neural.pdf, dense.pdf, rag.pdf"

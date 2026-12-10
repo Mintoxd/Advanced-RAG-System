@@ -73,14 +73,34 @@ class VectorStore:
 
         return total_stored
 
-    def search_similar(self, query_vector, limit=5):
+    def search_similar(self, query_vector, limit=5, metadata_filter=None):
 
         if len(query_vector) != self.vector_size:
             raise ValueError("Unexpected query vector dimensions.")
 
+        query_filter = None
+
+        if metadata_filter:
+
+            conditions = []
+
+            for key, value in metadata_filter.items():
+
+                conditions.append(
+                    models.FieldCondition(
+                        key=f"metadata.{key}",
+                        match=models.MatchValue(value=value)
+                    )
+                )
+
+            query_filter = models.Filter(
+                must=conditions
+            )
+
         results = self.client.query_points(
             collection_name=self.collection_name,
             query=query_vector,
+            query_filter=query_filter,
             limit=limit,
             with_payload=True
         )
