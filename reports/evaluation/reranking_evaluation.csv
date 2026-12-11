@@ -1,0 +1,9 @@
+query,method,precision_at_5,recall_at_5,mrr,latency_ms
+How does RAG reduce hallucinations using grounded context?,Hybrid,0.4,1.0,1.0,773.34
+How does RAG reduce hallucinations using grounded context?,Hybrid + Reranking,0.4,1.0,1.0,3261.37
+How does BM25 rank documents using keywords?,Hybrid,0.2,1.0,1.0,586.53
+How does BM25 rank documents using keywords?,Hybrid + Reranking,0.2,1.0,1.0,899.86
+How does dense retrieval use vector embeddings?,Hybrid,0.2,1.0,1.0,722.41
+How does dense retrieval use vector embeddings?,Hybrid + Reranking,0.2,1.0,1.0,624.07
+What is Reciprocal Rank Fusion used for?,Hybrid,0.2,1.0,1.0,630.61
+What is Reciprocal Rank Fusion used for?,Hybrid + Reranking,0.2,1.0,1.0,722.7
