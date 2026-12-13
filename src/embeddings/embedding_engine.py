@@ -1,3 +1,5 @@
+import time
+
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from configs.embedding_config import EMBEDDING_CONFIG
 
@@ -9,6 +11,9 @@ class EmbeddingEngine:
         self.model = EMBEDDING_CONFIG["model"]
         self.dimensions = EMBEDDING_CONFIG["dimensions"]
         self.batch_size = EMBEDDING_CONFIG["batch_size"]
+
+        self.max_retries = 3
+        self.retry_delay = 65
 
         if not self.model:
             raise ValueError("Embedding model is not configured.")
@@ -35,25 +40,84 @@ class EmbeddingEngine:
             return []
 
         if any(not text or not text.strip() for text in texts):
-            raise ValueError("Document texts cannot contain empty values.")
+            raise ValueError(
+                "Document texts cannot contain empty values."
+            )
 
         all_vectors = []
+
+        total_batches = (
+            len(texts) + self.batch_size - 1
+        ) // self.batch_size
 
         for start in range(0, len(texts), self.batch_size):
 
             batch = texts[start:start + self.batch_size]
 
-            batch_vectors = self.embeddings.embed_documents(batch)
+            batch_number = (
+                start // self.batch_size
+            ) + 1
 
-            if len(batch_vectors) != len(batch):
-                raise ValueError("Embedding count does not match input count.")
+            print(
+                f"Embedding batch {batch_number}/{total_batches} "
+                f"({len(batch)} texts)..."
+            )
 
-            if any(
-                len(vector) != self.dimensions
-                for vector in batch_vectors
-            ):
-                raise ValueError("Unexpected embedding dimensions.")
+            for attempt in range(self.max_retries + 1):
 
-            all_vectors.extend(batch_vectors)
+                try:
+
+                    batch_vectors = (
+                        self.embeddings.embed_documents(batch)
+                    )
+
+                    if len(batch_vectors) != len(batch):
+                        raise ValueError(
+                            "Embedding count does not match input count."
+                        )
+
+                    if any(
+                        len(vector) != self.dimensions
+                        for vector in batch_vectors
+                    ):
+                        raise ValueError(
+                            "Unexpected embedding dimensions."
+                        )
+
+                    all_vectors.extend(batch_vectors)
+
+                    print(
+                        f"Batch {batch_number} completed successfully."
+                    )
+
+                    break
+
+                except Exception as error:
+
+                    error_message = str(error).upper()
+
+                    is_rate_limit = (
+                        "429" in error_message
+                        or "RESOURCE_EXHAUSTED" in error_message
+                    )
+
+                    if not is_rate_limit:
+                        raise
+
+                    if attempt >= self.max_retries:
+                        raise RuntimeError(
+                            "Gemini embedding rate limit persisted "
+                            "after maximum retries."
+                        ) from error
+
+                    wait_time = self.retry_delay * (attempt + 1)
+
+                    print(
+                        f"\nGemini rate limit reached."
+                        f"\nRetry attempt: {attempt + 1}/{self.max_retries}"
+                        f"\nWaiting {wait_time} seconds...\n"
+                    )
+
+                    time.sleep(wait_time)
 
         return all_vectors

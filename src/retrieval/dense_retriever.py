@@ -1,14 +1,19 @@
 from src.embeddings.embedding_engine import EmbeddingEngine
 from src.embeddings.vector_store import VectorStore
+
 from configs.retrieval_config import RETRIEVAL_CONFIG
 
 
 class DenseRetriever:
 
-    def __init__(self):
+    def __init__(self, collection_name=None):
 
         self.embedding_engine = EmbeddingEngine()
-        self.vector_store = VectorStore()
+
+        self.vector_store = VectorStore(
+            collection_name=collection_name
+        )
+
         self.top_k = RETRIEVAL_CONFIG["dense"]["top_k"]
 
     def search(self, query, limit=None, metadata_filter=None):

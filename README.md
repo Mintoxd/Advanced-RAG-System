@@ -2,7 +2,7 @@
 
 An end-to-end Retrieval-Augmented Generation (RAG) system designed to retrieve relevant information from large document collections and generate accurate, context-grounded responses using Google's Gemini models.
 
-The system combines intelligent document ingestion, multiple chunking strategies, vector search, keyword-based retrieval, hybrid search, Reciprocal Rank Fusion (RRF), and Cross-Encoder reranking.
+The system combines intelligent document ingestion, multiple chunking strategies, vector search, keyword-based retrieval, and hybrid search with Reciprocal Rank Fusion (RRF). Hybrid retrieval is the default; Cross-Encoder reranking is available as an optional feature.
 
 ## Key Features
 
@@ -39,7 +39,7 @@ The system combines intelligent document ingestion, multiple chunking strategies
 - Model: `cross-encoder/ms-marco-MiniLM-L-6-v2`.
 - Reranks retrieved candidates based on query-document relevance.
 - Configurable candidate and final result limits.
-- Optional reranking to balance relevance and latency.
+- Optional reranking can be enabled per request with `rerank=True`; it is disabled by default.
 
 ### 6. Retrieval Evaluation
 - Precision@K.
@@ -91,7 +91,7 @@ The system combines intelligent document ingestion, multiple chunking strategies
              RECIPROCAL RANK FUSION
                       |
                       v
-               CROSS-ENCODER
+               OPTIONAL CROSS-ENCODER
                  RERANKING
                       |
                       v
@@ -104,7 +104,7 @@ The system combines intelligent document ingestion, multiple chunking strategies
               GROUNDED RESPONSE
 ```
 
-*The generation, API, and frontend components are planned for subsequent development.*
+*RAG generation and evaluation are implemented. API and frontend components remain planned.*
 
 ## Technology Stack
 
@@ -167,29 +167,60 @@ Advanced-RAG-System/
 
 ## Retrieval Evaluation
 
-A controlled evaluation was conducted using four manually labelled queries to compare hybrid retrieval against hybrid retrieval with Cross-Encoder reranking.
+The default retrieval path uses dense vector search and BM25, combines their rankings with Reciprocal Rank Fusion (RRF), and returns the top five results. Cross-Encoder reranking is optional and can be enabled on an individual request with `rerank=True`.
 
-| Metric | Hybrid | Hybrid + Reranking |
+Retrieval metrics operate on unique source filenames, not individual chunks. Repeated chunks from one file count as one source, preserving the first occurrence in the ranking. Precision@5 is the number of relevant filenames among the first five unique retrieved filenames divided by the number of unique filenames actually returned (up to five); if no filenames are retrieved while relevant labels exist, it is zero. Recall@5 is the number of relevant filenames among those retrieved divided by the total number of relevant filenames. MRR is the reciprocal rank of the first relevant filename; it is zero when no relevant filename is retrieved. Questions with no relevant source labels are excluded from retrieval metric averages. The benchmark metrics below average the 17 answerable questions; the three unanswerable questions are excluded.
+
+A controlled A/B comparison ran all 20 questions through hybrid retrieval with reranking off and on, using the same dataset labels and metric functions in both arms. Latency averages cover all 20 questions and exclude one-time Cross-Encoder model initialization. Per-question improvement or regression is classified by the sign of the equal-weight sum of the changes in Precision@5, Recall@5, and MRR.
+
+| Metric | Hybrid (default, no reranking) | Hybrid + Cross-Encoder reranking |
 |---|---:|---:|
-| Average Precision@5 | 0.25 | 0.25 |
-| Average Recall@5 | 1.00 | 1.00 |
-| Average MRR | 1.00 | 1.00 |
-| Average Latency | 678.22 ms | 1377.00 ms |
+| Average Precision@5 | 0.5784 | 0.6225 |
+| Average Recall@5 | 0.7059 | 0.6373 |
+| Average MRR | 0.8676 | 0.7843 |
+| Average retrieval latency | 0.504 s | 0.674 s |
 
-### Observations
+Reranking raised average Precision@5 by 0.0441, while lowering Recall@5 by 0.0686 and MRR by 0.0833. It also increased average latency by 0.170 seconds (about 34%). It improved the combined retrieval metrics for five answerable questions, worsened them for six, and left six unchanged. For Q01, reranking removed the only relevant source from the final top five. Based on this benchmark, hybrid retrieval without reranking is the default; reranking remains available for requests where its precision trade-off is desired.
 
-- Both retrieval approaches successfully retrieved all labelled relevant documents.
-- The first relevant result was ranked first across all four queries.
-- Reranking did not improve the measured retrieval metrics on this particular dataset.
-- Reranking increased average latency, partly due to model initialization during the first invocation.
-
-Evaluation results are available in:
+These results are from a controlled benchmark run, not a production-scale evaluation. Latency varies with the machine and network. Earlier retrieval CSVs remain available at:
 
 `reports/evaluation/retrieval_evaluation.csv`
 
 `reports/evaluation/reranking_evaluation.csv`
 
-These results represent controlled tests, not production-scale benchmarks.
+### Reproduce the evaluation
+
+Install runtime dependencies with `python -m pip install -r requirements.txt`. For development and tests, install `python -m pip install -r requirements-dev.txt`; this includes pytest. Run these commands after activating the project `.venv`, or invoke its interpreter directly (for example, `\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt` in Windows PowerShell) to ensure the packages go into the project environment. The evaluation pipeline uses the packages pinned in `requirements.txt`, including LangChain, Gemini integrations, Qdrant, BM25, Sentence Transformers, RAGAS, and pandas. Corpus preparation also uses PyMuPDF and python-docx.
+
+Set `GOOGLE_API_KEY` in a local `.env` file (see `.env.example`). Do not commit the key. The ten benchmark PDFs are external inputs and must be obtained separately; they are intentionally excluded from Git. Their filenames, titles, authors, source links, publication identifiers, and SHA-256 checksums are recorded in [`data/evaluation/benchmark_corpus_manifest.json`](data/evaluation/benchmark_corpus_manifest.json). Download the papers from their listed arXiv sources and the Qdrant documents from their listed Qdrant documentation pages. Save the PDFs under `data/raw/benchmark_corpus/` using the exact manifest filenames. Documentation pages may change; the manifest checksums identify the precise copies used for this benchmark. Verify the supplied files before preparation with:
+
+```bash
+python scripts/verify_benchmark_corpus.py
+```
+
+The command reports missing files or checksum mismatches and exits unsuccessfully if verification fails.
+
+**Warning:** benchmark preparation recreates the local `advanced_rag_benchmark` Qdrant collection. It deletes the existing collection and all of its contents before ingesting the benchmark corpus. Back up anything important in that collection before running the command.
+
+Prepare the benchmark collection with:
+
+```bash
+python scripts/prepare_benchmark_corpus.py
+```
+
+Run the normal 20-question RAG evaluation with:
+
+```bash
+python scripts/run_rag_evaluation.py
+```
+
+Run the paired hybrid retrieval A/B benchmark with:
+
+```bash
+python scripts/compare_retrieval_configurations.py
+```
+
+Both commands write timestamped files under `reports/evaluation/`; the normal evaluation runner creates report files exclusively and will not overwrite an existing report. Latency measurements vary by machine and network. The benchmark PDFs and local Qdrant storage are external or generated local state; do not commit them.
 
 ## Installation and Setup
 
@@ -218,6 +249,12 @@ Activate it on Windows PowerShell:
 python -m pip install -r requirements.txt
 ```
 
+For tests and development tools, install the development dependencies into the activated `.venv` as well:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
 ### 4. Configure environment variables
 
 Create a `.env` file in the project root:
@@ -230,7 +267,11 @@ GEMINI_EMBEDDING_MODEL=gemini-embedding-2
 
 Never commit your actual API key to GitHub.
 
-### 5. Run tests
+### 5. Prepare external benchmark PDFs
+
+Follow the manifest and verification instructions in [Reproduce the evaluation](#reproduce-the-evaluation). The ten benchmark PDFs are not stored in this repository and must be supplied separately before preparing or evaluating the benchmark collection.
+
+### 6. Run tests
 
 Individual implementation and evaluation scripts are available in the `scripts/` directory.
 
@@ -254,8 +295,8 @@ python scripts/test_reranking_pipeline.py
 | 4 | Embeddings and Vector Storage | Complete |
 | 5 | Advanced Retrieval | Complete |
 | 6 | Cross-Encoder Reranking | Complete |
-| 7 | RAG Generation | Planned |
-| 8 | Evaluation and Optimization | Planned |
+| 7 | RAG Generation | Complete |
+| 8 | Evaluation and Optimization | Complete |
 | 9 | API and Frontend | Planned |
 
 ## Author

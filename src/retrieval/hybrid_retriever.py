@@ -9,12 +9,14 @@ from configs.reranking_config import RERANKING_CONFIG
 
 class HybridRetriever:
 
-    def __init__(self, documents):
+    def __init__(self, documents, collection_name=None):
 
         if not documents:
             raise ValueError("Documents cannot be empty.")
 
-        self.dense_retriever = DenseRetriever()
+        self.dense_retriever = DenseRetriever(
+            collection_name=collection_name
+        )
 
         self.bm25_retriever = BM25Retriever(documents)
 
@@ -45,7 +47,8 @@ class HybridRetriever:
 
         bm25_results = self.bm25_retriever.search(
             query,
-            limit=candidate_limit
+            limit=candidate_limit,
+            metadata_filter=metadata_filter
         )
 
         fused_results = self.rrf.fuse(

@@ -1,0 +1,187 @@
+{
+  "dataset_name": "Advanced RAG Benchmark Dataset",
+  "version": "1.0",
+  "total_questions": 20,
+  "questions": [
+    {
+      "id": "Q01",
+      "question": "What is Retrieval-Augmented Generation (RAG)?",
+      "reference": "Retrieval-Augmented Generation is an approach that combines information retrieval with generative language models. It retrieves relevant information from an external knowledge source and provides that information as context to the language model when generating an answer.",
+      "relevant_sources": ["rag_foundational.pdf"],
+      "category": "basic_factual",
+      "difficulty": "easy",
+      "answerable": true
+    },
+    {
+      "id": "Q02",
+      "question": "What problem does RAG attempt to address in large language models?",
+      "reference": "RAG helps address limitations such as outdated internal knowledge, unsupported or hallucinated responses, and the difficulty of accessing specialized external information. It grounds generation in retrieved documents.",
+      "relevant_sources": ["rag_foundational.pdf", "rag_survey.pdf"],
+      "category": "basic_factual",
+      "difficulty": "easy",
+      "answerable": true
+    },
+    {
+      "id": "Q03",
+      "question": "What is dense passage retrieval?",
+      "reference": "Dense Passage Retrieval is an information retrieval approach that represents queries and passages as dense vectors using neural encoders. It retrieves passages by comparing their vector representations, commonly using similarity measures.",
+      "relevant_sources": ["dense_passage_retrieval.pdf"],
+      "category": "basic_factual",
+      "difficulty": "easy",
+      "answerable": true
+    },
+    {
+      "id": "Q04",
+      "question": "What is the purpose of embeddings in a vector search system?",
+      "reference": "Embeddings represent text as numerical vectors that capture semantic information. They allow a retrieval system to compare queries and documents based on vector similarity rather than relying only on exact keyword matches.",
+      "relevant_sources": ["dense_passage_retrieval.pdf", "rag_survey.pdf"],
+      "category": "basic_factual",
+      "difficulty": "easy",
+      "answerable": true
+    },
+    {
+      "id": "Q05",
+      "question": "What is the main purpose of RAGAS?",
+      "reference": "RAGAS is a framework for evaluating Retrieval-Augmented Generation systems. It provides metrics for assessing different aspects of RAG performance, including the quality of generated answers and the relevance and usefulness of retrieved context.",
+      "relevant_sources": ["ragas_evaluation.pdf"],
+      "category": "basic_factual",
+      "difficulty": "easy",
+      "answerable": true
+    },
+    {
+      "id": "Q06",
+      "question": "Explain how a typical Retrieval-Augmented Generation pipeline works.",
+      "reference": "A typical RAG pipeline first receives a user query, retrieves relevant documents from an external knowledge source, and optionally reranks the retrieved results. It then constructs a context from selected documents and supplies that context with the query to a language model, which generates a grounded response.",
+      "relevant_sources": ["rag_foundational.pdf", "rag_survey.pdf"],
+      "category": "technical_explanation",
+      "difficulty": "medium",
+      "answerable": true
+    },
+    {
+      "id": "Q07",
+      "question": "How does Dense Passage Retrieval identify relevant passages?",
+      "reference": "Dense Passage Retrieval encodes questions and passages into dense vector representations using neural encoders. It compares the query vector with passage vectors and retrieves passages with the highest similarity scores.",
+      "relevant_sources": ["dense_passage_retrieval.pdf"],
+      "category": "technical_explanation",
+      "difficulty": "medium",
+      "answerable": true
+    },
+    {
+      "id": "Q08",
+      "question": "Explain the difference between sparse retrieval and dense retrieval.",
+      "reference": "Sparse retrieval represents documents and queries using sparse term-based representations and generally relies on lexical overlap. Dense retrieval represents them using learned dense vectors and can identify semantic relationships even when exact words differ.",
+      "relevant_sources": ["dense_passage_retrieval.pdf", "rag_survey.pdf"],
+      "category": "technical_explanation",
+      "difficulty": "medium",
+      "answerable": true
+    },
+    {
+      "id": "Q09",
+      "question": "How does reranking improve a retrieval pipeline?",
+      "reference": "Reranking evaluates an initial set of retrieved candidates using a more detailed relevance model and reorders them according to their relevance to the query. This can move more useful documents toward the top of the final results, although improvement depends on the model and evaluation dataset.",
+      "relevant_sources": ["rag_survey.pdf", "ragchecker_evaluation.pdf", "qdrant_reranking.pdf"],
+      "category": "technical_explanation",
+      "difficulty": "medium",
+      "answerable": true
+    },
+    {
+      "id": "Q10",
+      "question": "What is the role of self-reflection in the Self-RAG approach?",
+      "reference": "Self-RAG introduces a mechanism in which a language model uses reflection signals to decide when retrieval is needed and to assess the relevance of retrieved information and the quality and support of generated responses.",
+      "relevant_sources": ["self_rag.pdf"],
+      "category": "technical_explanation",
+      "difficulty": "medium",
+      "answerable": true
+    },
+    {
+      "id": "Q11",
+      "question": "Compare traditional RAG with Self-RAG.",
+      "reference": "Traditional RAG commonly retrieves external documents and supplies them to a generator as context. Self-RAG adds reflection mechanisms that allow the model to make retrieval-related decisions and assess retrieved evidence and generated responses. This provides more adaptive control over retrieval and generation.",
+      "relevant_sources": ["rag_foundational.pdf", "self_rag.pdf"],
+      "category": "comparative",
+      "difficulty": "hard",
+      "answerable": true
+    },
+    {
+      "id": "Q12",
+      "question": "Compare dense retrieval and hybrid retrieval.",
+      "reference": "Dense retrieval uses vector representations to identify semantically similar content. Hybrid retrieval combines multiple retrieval approaches, commonly dense vector search and sparse keyword search, to benefit from both semantic matching and lexical matching.",
+      "relevant_sources": ["dense_passage_retrieval.pdf", "rag_survey.pdf", "qdrant_hybrid_search.pdf"],
+      "category": "comparative",
+      "difficulty": "medium",
+      "answerable": true
+    },
+    {
+      "id": "Q13",
+      "question": "How do RAGAS and RAGCHECKER differ in their evaluation approaches?",
+      "reference": "RAGAS provides a collection of metrics for evaluating different aspects of RAG systems, including faithfulness and relevance. RAGCHECKER focuses on fine-grained diagnosis of retrieval and generation errors, providing a more detailed framework for identifying weaknesses in RAG pipelines.",
+      "relevant_sources": ["ragas_evaluation.pdf", "ragchecker_evaluation.pdf"],
+      "category": "comparative",
+      "difficulty": "hard",
+      "answerable": true
+    },
+    {
+      "id": "Q14",
+      "question": "Compare standard retrieval-augmented generation with the HyDE retrieval approach.",
+      "reference": "Standard retrieval commonly uses the original user query to retrieve relevant documents. HyDE first generates a hypothetical document that attempts to answer the query, embeds that hypothetical document, and uses its vector representation to retrieve relevant real documents. The hypothetical document is a retrieval aid rather than verified evidence.",
+      "relevant_sources": ["rag_foundational.pdf", "hyde_retrieval.pdf"],
+      "category": "comparative",
+      "difficulty": "hard",
+      "answerable": true
+    },
+    {
+      "id": "Q15",
+      "question": "How are hybrid retrieval and reranking used together in a RAG system?",
+      "reference": "Hybrid retrieval combines results from different retrieval methods, such as dense and sparse search, to produce an initial candidate set. Reranking then evaluates those candidates against the query and reorders them so that the most relevant results can be passed to the generation model.",
+      "relevant_sources": ["qdrant_hybrid_search.pdf", "qdrant_reranking.pdf"],
+      "category": "multi_document_reasoning",
+      "difficulty": "hard",
+      "answerable": true
+    },
+    {
+      "id": "Q16",
+      "question": "How do retrieval quality and answer faithfulness contribute to overall RAG performance?",
+      "reference": "Retrieval quality determines whether the system obtains relevant and sufficient information for answering a question. Answer faithfulness measures whether the generated response is supported by the retrieved context. Strong retrieval provides useful evidence, while faithfulness helps ensure that the generator uses that evidence rather than introducing unsupported claims.",
+      "relevant_sources": ["ragas_evaluation.pdf", "ragchecker_evaluation.pdf", "rag_survey.pdf"],
+      "category": "multi_document_reasoning",
+      "difficulty": "hard",
+      "answerable": true
+    },
+    {
+      "id": "Q17",
+      "question": "How can a RAG system combine semantic search, keyword search, and reranking to improve document retrieval?",
+      "reference": "A RAG system can use semantic search to identify conceptually related documents and keyword search to identify documents with relevant exact terms. It can combine their results through a fusion method and then apply a reranking model to reorder the candidate documents according to their relevance to the original query.",
+      "relevant_sources": ["dense_passage_retrieval.pdf", "qdrant_hybrid_search.pdf", "qdrant_reranking.pdf"],
+      "category": "multi_document_reasoning",
+      "difficulty": "hard",
+      "answerable": true
+    },
+    {
+      "id": "Q18",
+      "question": "What is the exact number of employees working at the fictional company called Nexora AI?",
+      "reference": "I could not find sufficient information in the provided documents to determine the number of employees working at Nexora AI.",
+      "relevant_sources": [],
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "answerable": false
+    },
+    {
+      "id": "Q19",
+      "question": "What is the annual revenue of Qdrant for the financial year 2025?",
+      "reference": "I could not find sufficient information in the provided documents to determine Qdrant's annual revenue for the financial year 2025.",
+      "relevant_sources": [],
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "answerable": false
+    },
+    {
+      "id": "Q20",
+      "question": "Which individual invented the first computer, and in which exact year was it invented?",
+      "reference": "I could not find sufficient information in the provided documents to identify a single individual and exact year for the invention of the first computer.",
+      "relevant_sources": [],
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "answerable": false
+    }
+  ]
+}

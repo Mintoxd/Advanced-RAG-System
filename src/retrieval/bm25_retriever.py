@@ -25,7 +25,7 @@ class BM25Retriever:
 
         return re.findall(r"\b\w+\b", text.lower())
 
-    def search(self, query, limit=None):
+    def search(self, query, limit=None, metadata_filter=None):
 
         if not query or not query.strip():
             raise ValueError("Search query cannot be empty.")
@@ -34,8 +34,22 @@ class BM25Retriever:
 
         scores = self.bm25.get_scores(tokenized_query)
 
+        candidate_indices = range(len(scores))
+
+        if metadata_filter:
+            candidate_indices = []
+
+            for index, document in enumerate(self.documents):
+                metadata = document.get("metadata") or {}
+
+                if all(
+                    key in metadata and metadata[key] == value
+                    for key, value in metadata_filter.items()
+                ):
+                    candidate_indices.append(index)
+
         ranked_indices = sorted(
-            range(len(scores)),
+            candidate_indices,
             key=lambda index: scores[index],
             reverse=True
         )
@@ -44,7 +58,7 @@ class BM25Retriever:
 
         results = []
 
-        for index in ranked_indices[:top_k]:
+        for index in ranked_indices:
 
             if scores[index] <= 0:
                 continue
@@ -57,5 +71,8 @@ class BM25Retriever:
                 "metadata": document["metadata"],
                 "score": float(scores[index])
             })
+
+            if len(results) >= top_k:
+                break
 
         return results

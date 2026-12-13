@@ -1,0 +1,85 @@
+{
+  "corpus_directory": "data/raw/benchmark_corpus",
+  "files": [
+    {
+      "filename": "rag_foundational.pdf",
+      "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+      "authors": ["Patrick Lewis", "Ethan Perez", "Aleksandra Piktus", "Fabio Petroni", "Vladimir Karpukhin", "Naman Goyal", "Heinrich K\u00fcttler", "Mike Lewis", "Wen-tau Yih", "Tim Rockt\u00e4schel", "Sebastian Riedel", "Douwe Kiela"],
+      "source_url": "https://arxiv.org/abs/2005.11401v4",
+      "version_or_publication_id": "arXiv:2005.11401v4; NeurIPS 2020",
+      "sha256": "23e3249e9a1e75418d82efecab0ea8c4d033b89c93742f63208d47ce01f21233"
+    },
+    {
+      "filename": "dense_passage_retrieval.pdf",
+      "title": "Dense Passage Retrieval for Open-Domain Question Answering",
+      "authors": ["Vladimir Karpukhin", "Barlas O\u011fuz", "Sewon Min", "Patrick Lewis", "Ledell Wu", "Sergey Edunov", "Danqi Chen", "Wen-tau Yih"],
+      "source_url": "https://arxiv.org/abs/2004.04906v3",
+      "version_or_publication_id": "arXiv:2004.04906v3; EMNLP 2020, DOI: 10.18653/v1/2020.emnlp-main.550",
+      "sha256": "3e67fc1a9977715acf722d85f0b7d124b03715e975f6310a4d6c12094190912f"
+    },
+    {
+      "filename": "ragas_evaluation.pdf",
+      "title": "Ragas: Automated Evaluation of Retrieval Augmented Generation",
+      "authors": ["Shahul Es", "Jithin James", "Luis Espinosa-Anke", "Steven Schockaert"],
+      "source_url": "https://arxiv.org/abs/2309.15217v2",
+      "version_or_publication_id": "arXiv:2309.15217v2; EACL 2024 Demo Track",
+      "sha256": "6c24762a3f277fd120ed1adf34b01420ecf92f18ff6d1b5435fa0a09cb804ecb"
+    },
+    {
+      "filename": "ragchecker_evaluation.pdf",
+      "title": "RAGChecker: A Fine-grained Framework for Diagnosing Retrieval-Augmented Generation",
+      "authors": ["Dongyu Ru", "Lin Qiu", "Xiangkun Hu", "Tianhang Zhang", "Peng Shi", "Shuaichen Chang", "Cheng Jiayang", "Cunxiang Wang", "Shichao Sun", "Huanyu Li", "Zizhao Zhang", "Binjie Wang", "Jiarong Jiang", "Tong He", "Zhiguo Wang", "Pengfei Liu", "Yue Zhang", "Zheng Zhang"],
+      "source_url": "https://arxiv.org/abs/2408.08067v2",
+      "version_or_publication_id": "arXiv:2408.08067v2; NeurIPS 2024 Datasets and Benchmarks Track",
+      "sha256": "1034bf8f0b909895540e093f2d42d6d81f1dfae51711fcf1b0379dc834c084c2"
+    },
+    {
+      "filename": "hyde_retrieval.pdf",
+      "title": "Precise Zero-Shot Dense Retrieval without Relevance Labels",
+      "authors": ["Luyu Gao", "Xueguang Ma", "Jimmy Lin", "Jamie Callan"],
+      "source_url": "https://arxiv.org/abs/2212.10496v1",
+      "version_or_publication_id": "arXiv:2212.10496v1",
+      "sha256": "dc0ae3c5584ed146beee122e6a9ad9c48547dde048d53e9be8435d8f1d354531"
+    },
+    {
+      "filename": "self_rag.pdf",
+      "title": "Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection",
+      "authors": ["Akari Asai", "Zeqiu Wu", "Yizhong Wang", "Avirup Sil", "Hannaneh Hajishirzi"],
+      "source_url": "https://arxiv.org/abs/2310.11511v1",
+      "version_or_publication_id": "arXiv:2310.11511v1; ICLR 2024",
+      "sha256": "d9eaa1398abac0df67a9d0933a5bf8b6d9d83d2e72da2a486073cd842dd52978"
+    },
+    {
+      "filename": "rag_survey.pdf",
+      "title": "Retrieval-Augmented Generation for Large Language Models: A Survey",
+      "authors": ["Yunfan Gao", "Yun Xiong", "Xinyu Gao", "Kangxiang Jia", "Jinliu Pan", "Yuxi Bi", "Yi Dai", "Jiawei Sun", "Meng Wang", "Haofen Wang"],
+      "source_url": "https://arxiv.org/abs/2312.10997v5",
+      "version_or_publication_id": "arXiv:2312.10997v5",
+      "sha256": "396a0fadeb4cd40f5c8ccc36b73a0815f6cb4d7f6bfa53b6c48c1f9aba7c7e02"
+    },
+    {
+      "filename": "qdrant_hybrid_search.pdf",
+      "title": "Hybrid Queries - Qdrant",
+      "authors": [],
+      "source_url": "https://qdrant.tech/documentation/hybrid-queries/",
+      "version_or_publication_id": "Documentation page; supplied PDF states feature available as of Qdrant v1.10.0; documentation snapshot date/version unavailable",
+      "sha256": "9b13bab1707a0737a480d3eb9c86448c1dd32f36b3786d477684048ea36c6581"
+    },
+    {
+      "filename": "qdrant_reranking.pdf",
+      "title": "Hybrid Search with Reranking - Qdrant",
+      "authors": [],
+      "source_url": "https://qdrant.tech/documentation/tutorials-basics/reranking-hybrid-search/",
+      "version_or_publication_id": "Qdrant documentation tutorial; no publication identifier or documentation snapshot date/version shown in the supplied PDF",
+      "sha256": "6470482c3244960e142af877e8ffb0240969ee5d0538956b2445767c0a01e356"
+    },
+    {
+      "filename": "qdrant_text_search.pdf",
+      "title": "Text Search - Qdrant",
+      "authors": [],
+      "source_url": "https://qdrant.tech/documentation/search/text-search/",
+      "version_or_publication_id": "Qdrant documentation page; no publication identifier or documentation snapshot date/version shown in the supplied PDF",
+      "sha256": "2e55064397d2b7dbb532be63e3692aabe17a8854a05781f90eecc94b9d747eb9"
+    }
+  ]
+}

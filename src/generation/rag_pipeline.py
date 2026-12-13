@@ -7,12 +7,15 @@ from src.generation.citation_manager import CitationManager
 
 class RAGPipeline:
 
-    def __init__(self, documents):
+    def __init__(self, documents, collection_name=None):
 
         if not documents:
             raise ValueError("Documents cannot be empty.")
 
-        self.retriever = HybridRetriever(documents)
+        self.retriever = HybridRetriever(
+            documents,
+            collection_name=collection_name
+        )
 
         self.context_builder = ContextBuilder()
 
@@ -25,15 +28,13 @@ class RAGPipeline:
         question,
         limit=None,
         metadata_filter=None,
-        rerank=True
+        rerank=False
     ):
 
         if not question or not question.strip():
             raise ValueError("Question cannot be empty.")
 
-        # ----------------------------------------
-        # STEP 1: RETRIEVE RELEVANT DOCUMENTS
-        # ----------------------------------------
+        # STEP 1: RETRIEVE DOCUMENTS
 
         retrieved_documents = self.retriever.search(
             query=question,
@@ -51,15 +52,33 @@ class RAGPipeline:
                 ),
                 "sources": [],
                 "retrieved_sources": [],
+                "retrieved_contexts": [],
+                "retrieved_chunks_details": [],
                 "invalid_citations": [],
                 "retrieved_chunks": 0,
                 "model": None,
                 "usage": {}
             }
 
-        # ----------------------------------------
-        # STEP 2: BUILD CONTEXT
-        # ----------------------------------------
+        # STEP 2: PREPARE RETRIEVED CHUNK DETAILS
+
+        retrieved_chunks_details = []
+
+        for document in retrieved_documents:
+
+            retrieved_chunks_details.append({
+
+                "id": document.get("id"),
+
+                "content": document.get("content", ""),
+
+                "metadata": document.get("metadata", {}),
+
+                "score": document.get("score")
+
+            })
+
+        # STEP 3: BUILD CONTEXT
 
         context_result = self.context_builder.build_context(
             retrieved_documents
@@ -78,15 +97,15 @@ class RAGPipeline:
                 ),
                 "sources": [],
                 "retrieved_sources": sources,
+                "retrieved_contexts": [],
+                "retrieved_chunks_details": retrieved_chunks_details,
                 "invalid_citations": [],
                 "retrieved_chunks": 0,
                 "model": None,
                 "usage": {}
             }
 
-        # ----------------------------------------
-        # STEP 3: GENERATE ANSWER
-        # ----------------------------------------
+        # STEP 4: GENERATE ANSWER
 
         generation_result = self.generation_engine.generate(
             question=question,
@@ -95,25 +114,26 @@ class RAGPipeline:
 
         generated_answer = generation_result["answer"]
 
-        # ----------------------------------------
-        # STEP 4: VALIDATE CITATIONS
-        # ----------------------------------------
+        # STEP 5: VALIDATE CITATIONS
 
         citation_result = self.citation_manager.validate_citations(
             answer=generated_answer,
             sources=sources
         )
 
-        # ----------------------------------------
-        # STEP 5: PREPARE FINAL RESPONSE
-        # ----------------------------------------
+        # STEP 6: RETURN RESULTS
 
         return {
+
             "answer": citation_result["answer"],
 
             "sources": citation_result["verified_citations"],
 
             "retrieved_sources": sources,
+
+            "retrieved_contexts": context_result["retrieved_contexts"],
+
+            "retrieved_chunks_details": retrieved_chunks_details,
 
             "invalid_citations": citation_result["invalid_citations"],
 
@@ -122,6 +142,7 @@ class RAGPipeline:
             "model": generation_result["model"],
 
             "usage": generation_result["usage"]
+
         }
 
     def close(self):

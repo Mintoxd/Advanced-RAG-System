@@ -12,9 +12,11 @@ class ContextBuilder:
     def build_context(self, documents):
 
         if not documents:
+
             return {
                 "context": "",
                 "sources": [],
+                "retrieved_contexts": [],
                 "chunks_used": 0
             }
 
@@ -22,6 +24,7 @@ class ContextBuilder:
 
         context_parts = []
         sources = []
+        retrieved_contexts = []
 
         current_length = 0
 
@@ -34,15 +37,21 @@ class ContextBuilder:
 
             metadata = document.get("metadata", {})
 
-            filename = metadata.get("filename", "Unknown document")
+            filename = metadata.get(
+                "filename",
+                metadata.get("source_filename", "Unknown document")
+            )
 
             page_number = metadata.get("page_number")
 
             if page_number is not None:
+
                 source_label = (
                     f"[Source: {filename}, Page: {page_number}]"
                 )
+
             else:
+
                 source_label = f"[Source: {filename}]"
 
             section = (
@@ -79,6 +88,8 @@ class ContextBuilder:
 
             context_parts.append(section)
 
+            retrieved_contexts.append(content)
+
             current_length += len(section)
 
             sources.append({
@@ -96,5 +107,6 @@ class ContextBuilder:
         return {
             "context": "\n".join(context_parts),
             "sources": sources,
+            "retrieved_contexts": retrieved_contexts,
             "chunks_used": len(sources)
         }
