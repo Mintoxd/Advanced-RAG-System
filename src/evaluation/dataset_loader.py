@@ -3,6 +3,7 @@ from pathlib import Path
 from copy import deepcopy
 
 from configs.evaluation_config import EVALUATION_CONFIG
+from configs.runtime_validation import validate_evaluation_config
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -11,6 +12,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 class EvaluationDatasetLoader:
 
     def __init__(self, dataset_path=None):
+
+        validate_evaluation_config(EVALUATION_CONFIG)
 
         if dataset_path is None:
             dataset_path = (
@@ -54,6 +57,13 @@ class EvaluationDatasetLoader:
         if not self.questions:
             raise ValueError(
                 "Evaluation dataset contains no questions."
+            )
+
+        minimum_size = EVALUATION_CONFIG["minimum_dataset_size"]
+        if len(self.questions) < minimum_size:
+            raise ValueError(
+                f"Evaluation dataset must contain at least {minimum_size} "
+                f"questions; found {len(self.questions)}."
             )
 
         print(

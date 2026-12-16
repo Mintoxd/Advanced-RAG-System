@@ -2,6 +2,7 @@ import time
 
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from configs.embedding_config import EMBEDDING_CONFIG
+from configs.runtime_validation import validate_embedding_config, validate_google_api_key
 
 
 class EmbeddingEngine:
@@ -15,8 +16,8 @@ class EmbeddingEngine:
         self.max_retries = 3
         self.retry_delay = 65
 
-        if not self.model:
-            raise ValueError("Embedding model is not configured.")
+        validate_google_api_key()
+        validate_embedding_config(EMBEDDING_CONFIG)
 
         self.embeddings = GoogleGenerativeAIEmbeddings(
             model=self.model

@@ -1,308 +1,128 @@
 # Advanced RAG System
 
-An end-to-end Retrieval-Augmented Generation (RAG) system designed to retrieve relevant information from large document collections and generate accurate, context-grounded responses using Google's Gemini models.
+An application for indexing local documents and answering questions with retrieved, source-linked context. It combines Gemini embeddings and generation, local Qdrant vector storage, dense and BM25 retrieval, Reciprocal Rank Fusion (RRF), and optional Cross-Encoder reranking.
 
-The system combines intelligent document ingestion, multiple chunking strategies, vector search, keyword-based retrieval, and hybrid search with Reciprocal Rank Fusion (RRF). Hybrid retrieval is the default; Cross-Encoder reranking is available as an optional feature.
+The Streamlit application includes a Dashboard, Document Library, AI Chat, and Evaluation Dashboard. There is no implemented HTTP API in this repository.
 
-## Key Features
+## Features
 
-### 1. Document Ingestion
-- Supports PDF, DOCX, TXT, and Markdown.
-- Automated text extraction and cleaning.
-- Metadata extraction and document identification.
-- Duplicate document detection.
-- Batch directory processing with error isolation.
+- Ingest PDF, DOCX, TXT, and Markdown files.
+- Extract and clean text, split it into chunks, embed chunks, and store them in a local Qdrant collection.
+- Group the persistent document inventory by file identity and detect duplicate uploads by file hash.
+- Retrieve with dense search and BM25, combine rankings with RRF, and optionally rerank results with a Cross-Encoder.
+- Generate answers with Gemini and validate citation labels against sources created from the retrieved context.
+- Browse historical evaluation reports and run explicitly confirmed evaluations from the dashboard.
 
-### 2. Intelligent Chunking
-- Fixed-size chunking.
-- Recursive character chunking.
-- Semantic chunking.
-- Chunk metadata enrichment.
-- Configurable chunk sizes and overlap.
+Uploads are limited to 25 MiB per file, 10 files per submission, and 100 MiB total per submission. Supported extensions are `.pdf`, `.docx`, `.txt`, and `.md`.
 
-### 3. Embeddings and Vector Storage
-- Google Gemini embeddings.
-- 3072-dimensional embedding vectors.
-- Persistent local vector storage using Qdrant.
-- Batch embedding generation.
-- Cosine similarity search.
+## Technology
 
-### 4. Advanced Retrieval
-- Dense vector retrieval.
-- Sparse keyword retrieval using BM25.
-- Hybrid retrieval combining dense and sparse search.
-- Reciprocal Rank Fusion (RRF).
-- Metadata-based filtering.
-
-### 5. Cross-Encoder Reranking
-- Relevance scoring using Sentence Transformers.
-- Model: `cross-encoder/ms-marco-MiniLM-L-6-v2`.
-- Reranks retrieved candidates based on query-document relevance.
-- Configurable candidate and final result limits.
-- Optional reranking can be enabled per request with `rerank=True`; it is disabled by default.
-
-### 6. Retrieval Evaluation
-- Precision@K.
-- Recall@K.
-- Mean Reciprocal Rank (MRR).
-- Retrieval latency measurement.
-- CSV-based evaluation reports.
-
-## Architecture
-
-```text
-              DOCUMENT COLLECTION
-                      |
-                      v
-              DOCUMENT INGESTION
-                      |
-             Text Extraction
-                      |
-                Text Cleaning
-                      |
-              Metadata Extraction
-                      |
-                      v
-              INTELLIGENT CHUNKING
-                      |
-          +-----------+-----------+
-          |           |           |
-         Fixed    Recursive    Semantic
-          |           |           |
-          +-----------+-----------+
-                      |
-                      v
-                GEMINI EMBEDDINGS
-                      |
-                      v
-                 QDRANT STORAGE
-                      |
-                      v
-                 USER QUERY
-                      |
-             +--------+--------+
-             |                 |
-             v                 v
-        DENSE SEARCH       BM25 SEARCH
-             |                 |
-             +--------+--------+
-                      |
-                      v
-             RECIPROCAL RANK FUSION
-                      |
-                      v
-               OPTIONAL CROSS-ENCODER
-                 RERANKING
-                      |
-                      v
-             TOP RELEVANT CHUNKS
-                      |
-                      v
-               GEMINI GENERATION
-                      |
-                      v
-              GROUNDED RESPONSE
-```
-
-*RAG generation and evaluation are implemented. API and frontend components remain planned.*
-
-## Technology Stack
-
-| Category | Technologies |
+| Area | Implementation |
 |---|---|
-| Programming Language | Python |
-| LLM | Google Gemini |
-| Embeddings | Gemini Embeddings |
-| Framework | LangChain |
-| Vector Database | Qdrant |
-| Keyword Retrieval | BM25 |
-| Hybrid Retrieval | Reciprocal Rank Fusion |
-| Reranking | Sentence Transformers |
-| Document Processing | PyMuPDF, python-docx |
-| Evaluation | Precision@K, Recall@K, MRR |
-| Version Control | Git, GitHub |
+| Application UI | Streamlit |
+| Language models and embeddings | Google Gemini through the Google GenAI integrations |
+| Vector storage | Local Qdrant |
+| Keyword retrieval | BM25 (`rank-bm25`) |
+| Hybrid ranking | Reciprocal Rank Fusion |
+| Optional reranking | Sentence Transformers Cross-Encoder |
+| Document processing | PyMuPDF and python-docx |
+| Evaluation | Retrieval metrics and RAGAS |
 
-## Project Structure
+## Architecture overview
 
-```text
-Advanced-RAG-System/
-│
-├── configs/
-│   ├── chunking_config.py
-│   ├── embedding_config.py
-│   ├── qdrant_config.py
-│   ├── retrieval_config.py
-│   └── reranking_config.py
-│
-├── data/
-│   ├── raw/
-│   ├── processed/
-│   └── evaluation/
-│
-├── notebooks/
-│
-├── reports/
-│   └── evaluation/
-│
-├── scripts/
-│
-├── src/
-│   ├── ingestion/
-│   ├── chunking/
-│   ├── embeddings/
-│   ├── retrieval/
-│   ├── reranking/
-│   ├── generation/
-│   ├── evaluation/
-│   └── api/
-│
-├── frontend/
-├── tests/
-│
-├── .env.example
-├── .gitignore
-├── requirements.txt
-└── README.md
+`ApplicationService` coordinates upload validation, recovery, indexing, and the persistent document snapshot. `RAGPipeline` calls hybrid retrieval, constructs bounded context with an application-generated source map, generates an answer, and validates its citations. Reranking is optional and is off for ordinary chat requests unless enabled in the retrieval controls.
+
+```mermaid
+flowchart LR
+    U[Streamlit UI] --> AS[ApplicationService]
+    AS --> I[Extraction and cleaning]
+    I --> C[Chunking]
+    C --> E[Gemini embeddings]
+    E --> VS[VectorStore / local Qdrant]
+    AS --> RP[RAGPipeline]
+    RP --> DR[DenseRetriever]
+    RP --> BR[BM25Retriever]
+    DR --> RRF[Reciprocal Rank Fusion]
+    BR --> RRF
+    RRF --> CR[ContextBuilder and source map]
+    CR --> G[Gemini generation]
+    G --> CM[CitationManager]
+    CM --> UI[Answer and source references]
 ```
 
-## Retrieval Evaluation
+See [Architecture](docs/architecture.md) for the implemented component flow and lifecycle details.
 
-The default retrieval path uses dense vector search and BM25, combines their rankings with Reciprocal Rank Fusion (RRF), and returns the top five results. Cross-Encoder reranking is optional and can be enabled on an individual request with `rerank=True`.
+## Quick start
 
-Retrieval metrics operate on unique source filenames, not individual chunks. Repeated chunks from one file count as one source, preserving the first occurrence in the ranking. Precision@5 is the number of relevant filenames among the first five unique retrieved filenames divided by the number of unique filenames actually returned (up to five); if no filenames are retrieved while relevant labels exist, it is zero. Recall@5 is the number of relevant filenames among those retrieved divided by the total number of relevant filenames. MRR is the reciprocal rank of the first relevant filename; it is zero when no relevant filename is retrieved. Questions with no relevant source labels are excluded from retrieval metric averages. The benchmark metrics below average the 17 answerable questions; the three unanswerable questions are excluded.
+The supported Python version is **3.13.x**. Validation was performed on **64-bit Windows** using Python 3.13.1. Other operating systems and processor architectures have not been validated and are not included in this support declaration.
 
-A controlled A/B comparison ran all 20 questions through hybrid retrieval with reranking off and on, using the same dataset labels and metric functions in both arms. Latency averages cover all 20 questions and exclude one-time Cross-Encoder model initialization. Per-question improvement or regression is classified by the sign of the equal-weight sum of the changes in Precision@5, Recall@5, and MRR.
-
-| Metric | Hybrid (default, no reranking) | Hybrid + Cross-Encoder reranking |
-|---|---:|---:|
-| Average Precision@5 | 0.5784 | 0.6225 |
-| Average Recall@5 | 0.7059 | 0.6373 |
-| Average MRR | 0.8676 | 0.7843 |
-| Average retrieval latency | 0.504 s | 0.674 s |
-
-Reranking raised average Precision@5 by 0.0441, while lowering Recall@5 by 0.0686 and MRR by 0.0833. It also increased average latency by 0.170 seconds (about 34%). It improved the combined retrieval metrics for five answerable questions, worsened them for six, and left six unchanged. For Q01, reranking removed the only relevant source from the final top five. Based on this benchmark, hybrid retrieval without reranking is the default; reranking remains available for requests where its precision trade-off is desired.
-
-These results are from a controlled benchmark run, not a production-scale evaluation. Latency varies with the machine and network. Earlier retrieval CSVs remain available at:
-
-`reports/evaluation/retrieval_evaluation.csv`
-
-`reports/evaluation/reranking_evaluation.csv`
-
-### Reproduce the evaluation
-
-Install runtime dependencies with `python -m pip install -r requirements.txt`. For development and tests, install `python -m pip install -r requirements-dev.txt`; this includes pytest. Run these commands after activating the project `.venv`, or invoke its interpreter directly (for example, `\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt` in Windows PowerShell) to ensure the packages go into the project environment. The evaluation pipeline uses the packages pinned in `requirements.txt`, including LangChain, Gemini integrations, Qdrant, BM25, Sentence Transformers, RAGAS, and pandas. Corpus preparation also uses PyMuPDF and python-docx.
-
-Set `GOOGLE_API_KEY` in a local `.env` file (see `.env.example`). Do not commit the key. The ten benchmark PDFs are external inputs and must be obtained separately; they are intentionally excluded from Git. Their filenames, titles, authors, source links, publication identifiers, and SHA-256 checksums are recorded in [`data/evaluation/benchmark_corpus_manifest.json`](data/evaluation/benchmark_corpus_manifest.json). Download the papers from their listed arXiv sources and the Qdrant documents from their listed Qdrant documentation pages. Save the PDFs under `data/raw/benchmark_corpus/` using the exact manifest filenames. Documentation pages may change; the manifest checksums identify the precise copies used for this benchmark. Verify the supplied files before preparation with:
-
-```bash
-python scripts/verify_benchmark_corpus.py
-```
-
-The command reports missing files or checksum mismatches and exits unsuccessfully if verification fails.
-
-**Warning:** benchmark preparation recreates the local `advanced_rag_benchmark` Qdrant collection. It deletes the existing collection and all of its contents before ingesting the benchmark corpus. Back up anything important in that collection before running the command.
-
-Prepare the benchmark collection with:
-
-```bash
-python scripts/prepare_benchmark_corpus.py
-```
-
-Run the normal 20-question RAG evaluation with:
-
-```bash
-python scripts/run_rag_evaluation.py
-```
-
-Run the paired hybrid retrieval A/B benchmark with:
-
-```bash
-python scripts/compare_retrieval_configurations.py
-```
-
-Both commands write timestamped files under `reports/evaluation/`; the normal evaluation runner creates report files exclusively and will not overwrite an existing report. Latency measurements vary by machine and network. The benchmark PDFs and local Qdrant storage are external or generated local state; do not commit them.
-
-## Installation and Setup
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/Mintoxd/Advanced-RAG-System.git
-cd Advanced-RAG-System
-```
-
-### 2. Create a virtual environment
-
-```bash
-python -m venv .venv
-```
-
-Activate it on Windows PowerShell:
+In PowerShell:
 
 ```powershell
+git clone https://github.com/Mintoxd/Advanced-RAG-System.git
+Set-Location Advanced-RAG-System
+py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 3. Install dependencies
+Install development dependencies, including pytest:
 
-```bash
-python -m pip install -r requirements.txt
-```
-
-For tests and development tools, install the development dependencies into the activated `.venv` as well:
-
-```bash
+```powershell
 python -m pip install -r requirements-dev.txt
 ```
 
-### 4. Configure environment variables
+For runtime-only installation, use the production requirements:
 
-Create a `.env` file in the project root:
-
-```env
-GOOGLE_API_KEY=your_google_api_key
-GEMINI_MODEL=gemini-3.5-flash-lite
-GEMINI_EMBEDDING_MODEL=gemini-embedding-2
+```powershell
+python -m pip install -r requirements.txt
 ```
 
-Never commit your actual API key to GitHub.
+Copy `.env.example` to `.env` and configure the required `GOOGLE_API_KEY` and `GEMINI_EMBEDDING_MODEL`. The template's starter embedding model is `gemini-embedding-2`. `GEMINI_MODEL` is optional and defaults to `gemini-3.5-flash-lite`. Never commit API keys. Then start the UI:
 
-### 5. Prepare external benchmark PDFs
-
-Follow the manifest and verification instructions in [Reproduce the evaluation](#reproduce-the-evaluation). The ten benchmark PDFs are not stored in this repository and must be supplied separately before preparing or evaluating the benchmark collection.
-
-### 6. Run tests
-
-Individual implementation and evaluation scripts are available in the `scripts/` directory.
-
-For example:
-
-```bash
-python scripts/test_ingestion.py
-python scripts/test_chunking_pipeline.py
-python scripts/test_embedding_pipeline.py
-python scripts/test_hybrid_retriever.py
-python scripts/test_reranking_pipeline.py
+```powershell
+streamlit run frontend/app.py
 ```
 
-## Development Roadmap
+Open the local address printed by Streamlit. In **Document Library**, upload supported files and review their indexing status in the persisted inventory. In **AI Chat**, enter a question, set the result limit, and optionally enable reranking. The response displays verified source references separately from other retrieved sources.
 
-| Phase | Component | Status |
-|---|---|---|
-| 1 | Foundation and Architecture | Complete |
-| 2 | Document Ingestion | Complete |
-| 3 | Intelligent Chunking | Complete |
-| 4 | Embeddings and Vector Storage | Complete |
-| 5 | Advanced Retrieval | Complete |
-| 6 | Cross-Encoder Reranking | Complete |
-| 7 | RAG Generation | Complete |
-| 8 | Evaluation and Optimization | Complete |
-| 9 | API and Frontend | Planned |
+For complete setup, storage-safety, manual-script, and evaluation instructions, see:
 
-## Author
+- [Operations and troubleshooting](docs/operations.md)
+- [Evaluation workflow and metrics](docs/evaluation.md)
 
-**Subodh Donglikar**
+## Tests
 
-B.Tech in Artificial Intelligence and Data Science
+Install `requirements-dev.txt`, activate the project virtual environment, then run the automated tests:
 
-GitHub: [@Mintoxd](https://github.com/Mintoxd)
+```powershell
+python -m pytest
+```
+
+Pytest collects automated tests from `tests/` as configured by `pytest.ini`. The three public manual scripts in `scripts/` are separate from pytest: `test_evaluation_dataset.py` validates the shipped evaluation dataset, `test_ingestion.py` demonstrates supported document loaders using temporary fixtures, and `test_ingestion_scale.py` exercises ingestion with a generated temporary corpus. Run them from the project root with the development dependencies installed. See [Operations](docs/operations.md) for details.
+
+## Project structure
+
+```text
+configs/       Application, Qdrant, model, retrieval, and evaluation settings
+data/          Local uploads, recovery state, evaluation inputs, and test documents
+docs/          Architecture, operations, and evaluation guides
+frontend/      Streamlit app, UI components, and application/report services
+reports/       Historical and generated evaluation reports
+scripts/       Benchmark commands and the three documented manual demonstrations
+src/chunking/  Chunking strategies and metadata
+src/embeddings/Embedding generation and Qdrant VectorStore
+src/evaluation/Datasets, metrics, benchmark validation, and evaluation runners
+src/generation/RAG pipeline, context, generation, and citation validation
+src/ingestion/ Document extraction, cleaning, metadata, and duplicate detection
+src/reranking/ Optional Cross-Encoder reranker
+src/retrieval/ Dense, BM25, hybrid retrieval, and RRF
+tests/         Automated pytest suite
+```
+
+## Known limitations
+
+- Local Qdrant storage permits only one process to hold a given storage directory at a time. The application and benchmark use separate collections in the same configured storage directory, so standalone benchmark commands must run with Streamlit stopped.
+- Gemini embedding, answer-generation, and RAGAS evaluation requests require network access and may incur provider usage costs.
+- Evaluation scores and latency come from a fixed benchmark setup; they are not production performance guarantees.
+- Prompt-injection instructions treat retrieved text as untrusted reference data but are not a complete security boundary.
+- Process shutdown cleanup is best effort. Forced termination may prevent cleanup callbacks from running.

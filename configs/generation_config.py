@@ -22,10 +22,6 @@ GENERATION_CONFIG = {
 
     "max_context_chunks": 5,
 
-    "max_context_characters": 20000,
-
-    "include_sources": True,
-
-    "streaming": False
+    "max_context_characters": 20000
 
 }

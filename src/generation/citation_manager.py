@@ -1,85 +1,102 @@
 import re
+from collections.abc import Mapping
 
 
 class CitationManager:
+    """Validate answer-specific citation tokens against the supplied context."""
+
+    CITATION_PATTERN = re.compile(r"\[S\d+\]")
+    CITATION_GROUP_PATTERN = re.compile(r"\[([^\[\]\r\n]*)\]")
+    CITATION_LIST_PATTERN = re.compile(r"\s*S\d+(?:\s*,\s*S\d+)*\s*\Z")
+    CITATION_LABEL_PATTERN = re.compile(r"S\d+")
+    CITATION_HINT_PATTERN = re.compile(r"\bS\d+\b")
+    UNCLOSED_CITATION_PATTERN = re.compile(
+        r"\[[^\[\]\r\n.!?]*\bS\d+\b[^\[\]\r\n.!?]*(?=[.!?](?:\s|$)|$)"
+    )
+    UNVERIFIED_MARKER = "[Unverified citation omitted]"
 
     def format_source_label(self, source):
-
-        filename = source.get("filename", "Unknown document")
-
+        # Retained for callers that display legacy source metadata.
+        if not isinstance(source, Mapping):
+            source = {}
+        filename = source.get("filename") or "Filename unavailable"
         page_number = source.get("page_number")
-
         if page_number is not None:
             return f"[Source: {filename}, Page: {page_number}]"
-
         return f"[Source: {filename}]"
 
     def validate_citations(self, answer, sources):
-
         if not answer:
-            return {
-                "answer": "",
-                "verified_citations": [],
-                "invalid_citations": []
-            }
+            return {"answer": "", "verified_citations": [], "invalid_citations": []}
 
+        try:
+            source_items = iter(sources) if sources is not None else iter(())
+        except TypeError:
+            source_items = iter(())
         valid_sources = {}
+        for source in source_items:
+            if not isinstance(source, Mapping):
+                continue
+            label = source.get("citation_label")
+            if isinstance(label, str):
+                valid_sources[label] = source
+        verified_labels = []
+        invalid = []
 
-        for source in sources:
+        def record_invalid(citation):
+            if citation not in invalid:
+                invalid.append(citation)
 
-            label = self.format_source_label(source)
+        def validate_group(match):
+            group = match.group(0)
+            body = match.group(1)
+            if self.CITATION_LIST_PATTERN.fullmatch(body):
+                labels = self.CITATION_LABEL_PATTERN.findall(body)
+                rendered = []
+                for label in labels:
+                    citation = f"[{label}]"
+                    if citation in valid_sources:
+                        if citation not in verified_labels:
+                            verified_labels.append(citation)
+                        rendered.append(citation)
+                    else:
+                        record_invalid(citation)
+                        rendered.append(self.UNVERIFIED_MARKER)
+                return " ".join(rendered)
 
-            valid_sources[label] = source
+            if self.CITATION_HINT_PATTERN.search(body):
+                record_invalid(group)
+                return self.UNVERIFIED_MARKER
+            return group
 
-        citation_pattern = r"\[Source:[^\]]+\]"
-
-        detected_citations = re.findall(
-            citation_pattern,
-            answer
+        validated_answer = self.CITATION_GROUP_PATTERN.sub(
+            validate_group, answer
         )
 
-        verified_citations = []
+        def reject_unclosed_group(match):
+            record_invalid(match.group(0))
+            return self.UNVERIFIED_MARKER
 
-        invalid_citations = []
-
-        validated_answer = answer
-
-        for citation in detected_citations:
-
-            if citation in valid_sources:
-
-                if citation not in verified_citations:
-                    verified_citations.append(citation)
-
-            else:
-
-                if citation not in invalid_citations:
-                    invalid_citations.append(citation)
-
-                validated_answer = validated_answer.replace(
-                    citation,
-                    "[Unverified citation omitted]"
-                )
-
-        verified_sources = [
-            valid_sources[citation]
-            for citation in verified_citations
-        ]
+        validated_answer = self.UNCLOSED_CITATION_PATTERN.sub(
+            reject_unclosed_group, validated_answer
+        )
 
         return {
             "answer": validated_answer,
-            "verified_citations": verified_sources,
-            "invalid_citations": invalid_citations
+            "verified_citations": [valid_sources[label] for label in verified_labels],
+            "invalid_citations": invalid,
         }
 
     def get_all_sources(self, sources):
-
         unique_sources = {}
-
-        for source in sources:
-
-            label = self.format_source_label(source)
-
-            unique_sources[label] = source
-
+        try:
+            source_items = iter(sources) if sources is not None else iter(())
+        except TypeError:
+            source_items = iter(())
+        for source in source_items:
+            if not isinstance(source, Mapping):
+                continue
+            label = source.get("citation_label")
+            if isinstance(label, str) and label:
+                unique_sources[label] = source
         return list(unique_sources.values())

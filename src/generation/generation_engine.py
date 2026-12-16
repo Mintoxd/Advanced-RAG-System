@@ -1,6 +1,7 @@
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from configs.generation_config import GENERATION_CONFIG
+from configs.runtime_validation import validate_generation_config, validate_google_api_key
 from src.generation.prompt_templates import get_rag_prompt
 
 
@@ -9,6 +10,9 @@ class GenerationEngine:
     def __init__(self):
 
         self.model_name = GENERATION_CONFIG["model"]
+
+        validate_google_api_key()
+        validate_generation_config(GENERATION_CONFIG)
 
         self.prompt = get_rag_prompt()
 

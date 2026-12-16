@@ -1,130 +1,248 @@
 import time
 
-from src.evaluation.ragas_engine import RAGASEvaluationEngine
-from src.evaluation.retrieval_metrics import evaluate_retrieval
+from configs.evaluation_config import EVALUATION_CONFIG
+from configs.runtime_validation import validate_evaluation_config
+from src.evaluation.evaluation_status import build_evaluation_summary, sanitize_error
+from src.evaluation.retrieval_metrics import (
+    precision_at_k,
+    recall_at_k,
+    reciprocal_rank,
+)
+
+
+RAGAS_METRICS = (
+    "faithfulness",
+    "answer_relevancy",
+    "context_precision",
+    "context_recall",
+)
+RETRIEVAL_METRICS = ("precision@5", "recall@5", "mrr")
 
 
 class AutomatedRAGEvaluator:
-
-    def __init__(self, rag_pipeline):
-
+    def __init__(self, rag_pipeline, config=None):
+        if config is not None:
+            validate_evaluation_config(config)
         self.rag_pipeline = rag_pipeline
-        self.ragas_engine = RAGASEvaluationEngine()
+        self.evaluation_config = dict(
+            EVALUATION_CONFIG if config is None else config
+        )
+        self.ragas_engine = None
         self.results = []
+        self.status_summary = None
+        self.last_metric_statuses = {}
 
-    # --------------------------------------------------
-    # EXTRACT RETRIEVED SOURCES
-    # --------------------------------------------------
+    def _config(self):
+        # Keep compatibility with instances created directly in older tests.
+        return getattr(self, "evaluation_config", EVALUATION_CONFIG)
+
+    @staticmethod
+    def _names(value):
+        if isinstance(value, (list, tuple)) and all(
+            isinstance(name, str) for name in value
+        ):
+            return list(dict.fromkeys(value))
+        return []
+
+    @staticmethod
+    def _status(status, reason, attempted=False, value=None):
+        return {
+            "status": status,
+            "value": value,
+            "attempted": attempted,
+            "unavailable_reason": reason,
+        }
 
     def extract_retrieved_sources(self, result):
-
-        retrieved_sources = result.get(
-            "retrieved_sources",
-            []
-        )
-
+        retrieved_sources = result.get("retrieved_sources", [])
         filenames = []
-
         for source in retrieved_sources:
-
             filename = source.get("filename")
-
             if filename and filename not in filenames:
                 filenames.append(filename)
-
         return filenames
 
-    # --------------------------------------------------
-    # EVALUATE RAGAS METRICS
-    # --------------------------------------------------
+    def _get_ragas_engine(self):
+        engine = getattr(self, "ragas_engine", None)
+        if engine is None:
+            from src.evaluation.ragas_engine import RAGASEvaluationEngine
+
+            engine = RAGASEvaluationEngine()
+            self.ragas_engine = engine
+        return engine
 
     async def evaluate_ragas(
-        self,
-        question,
-        answer,
-        contexts,
-        reference,
-        answerable
+        self, question, answer, contexts, reference, answerable
     ):
+        config = self._config()
+        configured_names = self._names(config.get("ragas_metrics", ()))
+        configured = set(configured_names)
+        scores = {name: None for name in RAGAS_METRICS}
+        statuses = {
+            name: self._status(
+                "disabled", "Metric is not included in the configured RAGAS metric list."
+            )
+            for name in RAGAS_METRICS
+            if name not in configured
+        }
 
-        scores = {}
-
-        if not answer:
-            return scores
-
-        metrics_to_run = [
-            "faithfulness",
-            "answer_relevancy"
-        ]
-
-        if answerable:
-
-            metrics_to_run.extend([
-                "context_precision",
-                "context_recall"
-            ])
-
-        for metric_name in metrics_to_run:
-
-            try:
-
-                metric = self.ragas_engine.get_metric(
-                    metric_name
+        for name in configured_names:
+            if name not in RAGAS_METRICS:
+                scores[name] = None
+                statuses[name] = self._status(
+                    "unsupported", "Unknown RAGAS metric name."
                 )
 
+        if not config.get("enable_ragas", True):
+            for name in configured_names:
+                if name in RAGAS_METRICS:
+                    scores[name] = None
+                    statuses[name] = self._status(
+                        "disabled", "RAGAS evaluation is disabled by configuration."
+                    )
+            self.last_metric_statuses = statuses
+            return scores
+
+        runnable = []
+        for name in configured_names:
+            if name not in RAGAS_METRICS:
+                continue
+            if not answer:
+                statuses[name] = self._status(
+                    "unavailable", "No generated answer was available."
+                )
+            elif name in {"context_precision", "context_recall"} and not answerable:
+                statuses[name] = self._status(
+                    "unavailable", "Question is marked unanswerable."
+                )
+            elif name == "faithfulness" and not contexts:
+                statuses[name] = self._status(
+                    "unavailable", "No retrieved contexts were available."
+                )
+            else:
+                runnable.append(name)
+
+        if not runnable:
+            self.last_metric_statuses = statuses
+            return scores
+
+        try:
+            engine = self._get_ragas_engine()
+        except Exception as error:
+            safe_error = sanitize_error(error)
+            for name in runnable:
+                statuses[name] = {
+                    "status": "failure",
+                    "value": None,
+                    "attempted": True,
+                    "error": safe_error,
+                }
+            self.last_metric_statuses = statuses
+            return scores
+
+        for metric_name in runnable:
+            try:
+                metric = engine.get_metric(metric_name)
                 if metric_name == "faithfulness":
-
-                    if not contexts:
-                        scores[metric_name] = None
-                        continue
-
                     metric_result = await metric.ascore(
                         user_input=question,
                         response=answer,
-                        retrieved_contexts=contexts
+                        retrieved_contexts=contexts,
                     )
-
                 elif metric_name == "answer_relevancy":
-
                     metric_result = await metric.ascore(
-                        user_input=question,
-                        response=answer
+                        user_input=question, response=answer
                     )
-
-                elif metric_name == "context_precision":
-
+                else:
                     metric_result = await metric.ascore(
                         user_input=question,
                         reference=reference,
-                        retrieved_contexts=contexts
+                        retrieved_contexts=contexts,
                     )
 
-                elif metric_name == "context_recall":
-
-                    metric_result = await metric.ascore(
-                        user_input=question,
-                        reference=reference,
-                        retrieved_contexts=contexts
-                    )
-
-                scores[metric_name] = metric_result.value
-
+                value = metric_result.value
+                scores[metric_name] = value
+                if value is None:
+                    statuses[metric_name] = {
+                        "status": "success",
+                        "value": None,
+                        "attempted": True,
+                        "unavailable_reason": "The metric returned no value.",
+                    }
+                else:
+                    statuses[metric_name] = {
+                        "status": "success",
+                        "value": value,
+                        "attempted": True,
+                    }
             except Exception as error:
-
+                safe_error = sanitize_error(error)
                 print(
-                    f"RAGAS error [{metric_name}]: {error}"
+                    f"RAGAS error [{metric_name}]: "
+                    f"{safe_error['type']}: {safe_error['message']}"
                 )
+                statuses[metric_name] = {
+                    "status": "failure",
+                    "value": None,
+                    "attempted": True,
+                    "error": safe_error,
+                }
 
-                scores[metric_name] = None
-
+        self.last_metric_statuses = statuses
         return scores
 
-    # --------------------------------------------------
-    # EVALUATE SINGLE QUESTION
-    # --------------------------------------------------
+    def _evaluate_retrieval(self, retrieved_sources, relevant_sources, answerable):
+        config = self._config()
+        configured_names = self._names(config.get("retrieval_metrics", ()))
+        configured = set(configured_names)
+        scores = {name: None for name in RETRIEVAL_METRICS}
+        statuses = {
+            name: self._status(
+                "disabled", "Metric is not included in the configured retrieval metric list."
+            )
+            for name in RETRIEVAL_METRICS
+            if name not in configured
+        }
+
+        for name in configured_names:
+            if name not in RETRIEVAL_METRICS:
+                scores[name] = None
+                statuses[name] = self._status(
+                    "unsupported", "Unknown retrieval metric name."
+                )
+
+        for name in configured_names:
+            if name not in RETRIEVAL_METRICS:
+                continue
+            if not config.get("enable_retrieval_evaluation", True):
+                statuses[name] = self._status(
+                    "disabled", "Retrieval evaluation is disabled by configuration."
+                )
+                continue
+            if not answerable:
+                statuses[name] = self._status(
+                    "unavailable", "Question is marked unanswerable."
+                )
+                continue
+
+            if name == "precision@5":
+                value = precision_at_k(retrieved_sources, relevant_sources, 5)
+            elif name == "recall@5":
+                value = recall_at_k(retrieved_sources, relevant_sources, 5)
+            else:
+                value = reciprocal_rank(retrieved_sources, relevant_sources)
+            scores[name] = value
+            if value is None:
+                statuses[name] = self._status(
+                    "unavailable", "No relevant sources were available.", attempted=True
+                )
+            else:
+                statuses[name] = {
+                    "status": "success", "value": value, "attempted": True
+                }
+        return scores, statuses
 
     async def evaluate_question(self, record):
-
         question_id = record["question_id"]
         question = record["question"]
         reference = record["reference"]
@@ -134,162 +252,94 @@ class AutomatedRAGEvaluator:
         print("\n" + "-" * 65)
         print(f"Evaluating {question_id}: {question}")
 
-        # STEP 1: GENERATE ANSWER
-
-        start_time = time.perf_counter()
-
+        config = self._config()
+        latency_enabled = bool(config.get("enable_latency_tracking", True))
+        start_time = time.perf_counter() if latency_enabled else None
         rag_result = self.rag_pipeline.ask(
             question=question,
             limit=5,
-            rerank=False
+            rerank=False,
         )
-
-        latency = time.perf_counter() - start_time
+        latency = (
+            round(time.perf_counter() - start_time, 4)
+            if latency_enabled else None
+        )
 
         answer = rag_result["answer"]
+        contexts = rag_result.get("retrieved_contexts", [])
+        retrieved_sources = self.extract_retrieved_sources(rag_result)
+        retrieved_chunks_details = rag_result.get("retrieved_chunks_details", [])
 
-        contexts = rag_result.get(
-            "retrieved_contexts",
-            []
+        retrieval_scores, retrieval_statuses = self._evaluate_retrieval(
+            retrieved_sources, relevant_sources, answerable
         )
-
-        # STEP 2: EXTRACT RETRIEVED INFORMATION
-
-        retrieved_sources = self.extract_retrieved_sources(
-            rag_result
-        )
-
-        retrieved_chunks_details = rag_result.get(
-            "retrieved_chunks_details",
-            []
-        )
-
-        # STEP 3: RETRIEVAL METRICS
-
-        if answerable:
-
-            retrieval_scores = evaluate_retrieval(
-                retrieved_ids=retrieved_sources,
-                relevant_ids=relevant_sources,
-                k=5
-            )
-
-        else:
-
-            retrieval_scores = {
-                "precision@5": None,
-                "recall@5": None,
-                "mrr": None
-            }
-
-        # STEP 4: RAGAS METRICS
-
-        print("Running RAGAS evaluation...")
-
         ragas_scores = await self.evaluate_ragas(
             question=question,
             answer=answer,
             contexts=contexts,
             reference=reference,
-            answerable=answerable
+            answerable=answerable,
         )
 
-        # STEP 5: COLLECT RESULTS
-
-        evaluation_result = {
-
-            "question_id": question_id,
-
-            "question": question,
-
-            "category": record["category"],
-
-            "difficulty": record["difficulty"],
-
-            "answerable": answerable,
-
-            "reference": reference,
-
-            "generated_answer": answer,
-
-            "relevant_sources": relevant_sources,
-
-            "retrieved_sources": retrieved_sources,
-
-            "retrieved_chunks": rag_result.get(
-                "retrieved_chunks",
-                0
+        metric_statuses = {
+            **retrieval_statuses,
+            **self.last_metric_statuses,
+            "latency_seconds": (
+                {"status": "success", "value": latency, "attempted": True}
+                if latency_enabled
+                else self._status(
+                    "disabled", "Latency tracking is disabled by configuration."
+                )
             ),
-
-            "retrieved_chunks_details": retrieved_chunks_details,
-
-            "retrieved_contexts": contexts,
-
-            "latency_seconds": round(latency, 4),
-
-            "model": rag_result.get("model"),
-
-            "token_usage": rag_result.get("usage", {}),
-
-            **retrieval_scores,
-
-            **ragas_scores
-
+            "cost": self._status(
+                "unsupported",
+                "Cost calculation is not implemented; no cost is inferred.",
+            ),
         }
-
+        evaluation_result = {
+            "question_id": question_id,
+            "question": question,
+            "category": record["category"],
+            "difficulty": record["difficulty"],
+            "answerable": answerable,
+            "reference": reference,
+            "generated_answer": answer,
+            "relevant_sources": relevant_sources,
+            "retrieved_sources": retrieved_sources,
+            "retrieved_chunks": rag_result.get("retrieved_chunks", 0),
+            "retrieved_chunks_details": retrieved_chunks_details,
+            "retrieved_contexts": contexts,
+            "latency_seconds": latency,
+            "model": rag_result.get("model"),
+            "token_usage": rag_result.get("usage", {}),
+            **retrieval_scores,
+            **ragas_scores,
+            "metric_statuses": metric_statuses,
+        }
         self.results.append(evaluation_result)
 
-        # STEP 6: DISPLAY RESULTS
-
         print("\nRESULTS:")
-
-        print("Latency:", round(latency, 4), "seconds")
-
+        print("Latency:", f"{latency:.4f} seconds" if latency is not None else "N/A")
         print("Retrieved sources:", retrieved_sources)
-
         print("Retrieved chunks:", len(retrieved_chunks_details))
-
-        for metric, score in {
-            **retrieval_scores,
-            **ragas_scores
-        }.items():
-
-            if score is not None:
-                print(f"{metric}: {score:.4f}")
-            else:
-                print(f"{metric}: N/A")
-
+        for metric, score in {**retrieval_scores, **ragas_scores}.items():
+            print(f"{metric}: {score:.4f}" if score is not None else f"{metric}: N/A")
         return evaluation_result
 
-    # --------------------------------------------------
-    # RUN EVALUATION
-    # --------------------------------------------------
-
     async def run(self, records):
-
         total = len(records)
-
         print("\n" + "=" * 65)
         print("AUTOMATED RAG EVALUATION")
         print("=" * 65)
-
         print("Questions:", total)
-
         for index, record in enumerate(records, start=1):
-
             print(f"\nProgress: {index}/{total}")
-
             await self.evaluate_question(record)
-
-        print("\nEvaluation completed.")
-
+        self.status_summary = build_evaluation_summary(self.results)
+        print("\nEvaluation status:", self.status_summary["evaluation_status"])
+        print("Evaluation completed.")
         return self.results
 
-    # --------------------------------------------------
-    # CLOSE RESOURCES
-    # --------------------------------------------------
-
     def close(self):
-
         if self.ragas_engine:
             self.ragas_engine.close()

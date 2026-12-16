@@ -10,12 +10,14 @@ from datetime import datetime, timezone
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-sys.path.insert(0, str(PROJECT_ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.generation.rag_pipeline import RAGPipeline
 from src.evaluation.dataset_loader import EvaluationDatasetLoader
 from src.evaluation.automated_evaluator import AutomatedRAGEvaluator
 from src.evaluation.benchmark_validation import load_benchmark_documents
+from src.evaluation.resource_cleanup import close_resources, raise_with_cleanup
 
 from configs.evaluation_config import EVALUATION_CONFIG
 
@@ -46,26 +48,19 @@ def prepare_csv(dataframe):
     return dataframe
 
 
+def build_report_payload(results, status_summary):
+    """Wrap results with status metadata while preserving the result schema."""
+    return {**status_summary, "results": results}
+
+
 # --------------------------------------------------
 # MAIN EVALUATION
 # --------------------------------------------------
 
-async def main():
-
-    parser = argparse.ArgumentParser()
-
-    parser.add_argument(
-        "--question-id",
-        type=str,
-        default=None,
-        help="Evaluate one question, for example Q01."
-    )
-
-    args = parser.parse_args()
-
+async def run_evaluation(question_id=None):
     rag_pipeline = None
     evaluator = None
-
+    report_paths = []
     try:
 
         print("\n" + "=" * 65)
@@ -80,17 +75,17 @@ async def main():
 
         records = dataset_loader.to_evaluation_records()
 
-        if args.question_id:
+        if question_id:
 
             records = [
                 record
                 for record in records
-                if record["question_id"] == args.question_id
+                if record["question_id"] == question_id
             ]
 
             if not records:
                 raise ValueError(
-                    f"Question {args.question_id} not found."
+                    f"Question {question_id} not found."
                 )
 
         statistics = dataset_loader.get_statistics()
@@ -130,6 +125,7 @@ async def main():
         print("\n[5/5] Starting evaluation...")
 
         results = await evaluator.run(records)
+        status_summary = evaluator.status_summary
 
         # EXPORT RESULTS
 
@@ -148,8 +144,8 @@ async def main():
         ).strftime("%Y%m%d_%H%M%S_%f")
 
         suffix = (
-            args.question_id
-            if args.question_id
+            question_id
+            if question_id
             else "full"
         )
 
@@ -170,7 +166,7 @@ async def main():
             with json_path.open("x", encoding="utf-8") as file:
 
                 json.dump(
-                    results,
+                    build_report_payload(results, status_summary),
                     file,
                     indent=4,
                     ensure_ascii=False,
@@ -178,12 +174,18 @@ async def main():
                 )
 
             print("\nJSON exported:", json_path)
+            report_paths.append(str(json_path))
 
         # EXPORT CSV
 
         if EVALUATION_CONFIG["export_csv"]:
 
             dataframe = pd.DataFrame(results)
+            dataframe["evaluation_status"] = status_summary["evaluation_status"]
+            dataframe["metric_failure_summary"] = json.dumps(
+                status_summary["metric_failure_summaries"],
+                ensure_ascii=False,
+            )
 
             dataframe = prepare_csv(dataframe)
 
@@ -191,6 +193,7 @@ async def main():
                 dataframe.to_csv(file, index=False)
 
             print("CSV exported:", csv_path)
+            report_paths.append(str(csv_path))
 
         # COMPLETION
 
@@ -199,14 +202,28 @@ async def main():
         print("=" * 65)
 
         print("Total evaluated:", len(results))
+        print("Status:", status_summary["evaluation_status"])
+    except BaseException as error:
+        raise_with_cleanup(error, (evaluator, rag_pipeline))
+    else:
+        close_resources((evaluator, rag_pipeline))
+        return {
+            "results": results,
+            **status_summary,
+            "report_paths": report_paths,
+        }
 
-    finally:
 
-        if evaluator is not None:
-            evaluator.close()
-
-        if rag_pipeline is not None:
-            rag_pipeline.close()
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--question-id",
+        type=str,
+        default=None,
+        help="Evaluate one question, for example Q01."
+    )
+    args = parser.parse_args()
+    return await run_evaluation(question_id=args.question_id)
 
 if __name__ == "__main__":
 

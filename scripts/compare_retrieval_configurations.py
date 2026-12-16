@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from configs.evaluation_config import EVALUATION_CONFIG
 from configs.reranking_config import RERANKING_CONFIG
@@ -15,6 +16,7 @@ from src.evaluation.dataset_loader import EvaluationDatasetLoader
 from src.evaluation.retrieval_metrics import evaluate_retrieval
 from src.reranking.reranker import CrossEncoderReranker
 from src.retrieval.hybrid_retriever import HybridRetriever
+from src.evaluation.resource_cleanup import close_resources, raise_with_cleanup
 
 
 COLLECTION_NAME = "advanced_rag_benchmark"
@@ -217,7 +219,7 @@ def export_results(payload, output_directory):
     return json_path, csv_path
 
 
-def main():
+def run_comparison():
     records = EvaluationDatasetLoader().to_evaluation_records()
     if len(records) != 20:
         raise ValueError(
@@ -231,8 +233,10 @@ def main():
     )
     try:
         per_question = build_comparison(records, retriever)
-    finally:
-        retriever.close()
+    except BaseException as error:
+        raise_with_cleanup(error, (retriever,))
+    else:
+        close_resources((retriever,))
 
     rows_a = [row["without_reranking"] for row in per_question]
     rows_b = [row["with_reranking"] for row in per_question]
@@ -273,6 +277,14 @@ def main():
     print(json.dumps(summary, indent=2))
     print(f"JSON report: {json_path}")
     print(f"CSV report: {csv_path}")
+    return {
+        "payload": payload,
+        "report_paths": [str(json_path), str(csv_path)],
+    }
+
+
+def main():
+    return run_comparison()
 
 
 if __name__ == "__main__":

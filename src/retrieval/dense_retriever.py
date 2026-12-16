@@ -8,13 +8,27 @@ class DenseRetriever:
 
     def __init__(self, collection_name=None):
 
+        dense_config = RETRIEVAL_CONFIG.get("dense")
+        if not isinstance(dense_config, dict):
+            raise ValueError("Dense retrieval configuration is invalid.")
+        top_k = dense_config.get("top_k")
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k <= 0:
+            raise ValueError("Dense retrieval top_k must be a positive integer.")
+
         self.embedding_engine = EmbeddingEngine()
 
-        self.vector_store = VectorStore(
+        vector_store = VectorStore(
             collection_name=collection_name
         )
-
-        self.top_k = RETRIEVAL_CONFIG["dense"]["top_k"]
+        try:
+            self.vector_store = vector_store
+            self.top_k = top_k
+        except BaseException as error:
+            try:
+                vector_store.close()
+            except BaseException as cleanup_error:
+                raise error from cleanup_error
+            raise
 
     def search(self, query, limit=None, metadata_filter=None):
 

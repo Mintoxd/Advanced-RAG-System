@@ -17,11 +17,16 @@ class RAGPipeline:
             collection_name=collection_name
         )
 
-        self.context_builder = ContextBuilder()
-
-        self.generation_engine = GenerationEngine()
-
-        self.citation_manager = CitationManager()
+        try:
+            self.context_builder = ContextBuilder()
+            self.generation_engine = GenerationEngine()
+            self.citation_manager = CitationManager()
+        except BaseException as error:
+            try:
+                self.retriever.close()
+            except BaseException as cleanup_error:
+                raise error from cleanup_error
+            raise
 
     def ask(
         self,
@@ -66,7 +71,7 @@ class RAGPipeline:
 
         for document in retrieved_documents:
 
-            retrieved_chunks_details.append({
+            chunk_details = {
 
                 "id": document.get("id"),
 
@@ -76,7 +81,12 @@ class RAGPipeline:
 
                 "score": document.get("score")
 
-            })
+            }
+
+            if "rerank_score" in document:
+                chunk_details["rerank_score"] = document["rerank_score"]
+
+            retrieved_chunks_details.append(chunk_details)
 
         # STEP 3: BUILD CONTEXT
 

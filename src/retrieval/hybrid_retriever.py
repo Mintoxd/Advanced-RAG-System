@@ -14,19 +14,40 @@ class HybridRetriever:
         if not documents:
             raise ValueError("Documents cannot be empty.")
 
-        self.dense_retriever = DenseRetriever(
-            collection_name=collection_name
-        )
-
+        # Build in-memory BM25 first so malformed documents fail before a
+        # persistent local Qdrant client is opened.
         self.bm25_retriever = BM25Retriever(documents)
 
-        self.rrf = ReciprocalRankFusion()
+        hybrid_config = RETRIEVAL_CONFIG.get("hybrid")
+        final_top_k = hybrid_config.get("final_top_k") if isinstance(hybrid_config, dict) else None
+        candidate_top_k = RERANKING_CONFIG.get("candidate_top_k")
+        if (
+            isinstance(final_top_k, bool)
+            or not isinstance(final_top_k, int)
+            or final_top_k <= 0
+        ):
+            raise ValueError("Hybrid retrieval final_top_k must be a positive integer.")
+        if (
+            isinstance(candidate_top_k, bool)
+            or not isinstance(candidate_top_k, int)
+            or candidate_top_k <= 0
+        ):
+            raise ValueError("Reranking candidate_top_k must be a positive integer.")
 
-        self.final_top_k = RETRIEVAL_CONFIG["hybrid"]["final_top_k"]
-
-        self.candidate_top_k = RERANKING_CONFIG["candidate_top_k"]
-
-        self.reranker = None
+        rrf = ReciprocalRankFusion()
+        dense_retriever = DenseRetriever(collection_name=collection_name)
+        try:
+            self.dense_retriever = dense_retriever
+            self.rrf = rrf
+            self.final_top_k = final_top_k
+            self.candidate_top_k = candidate_top_k
+            self.reranker = None
+        except BaseException as error:
+            try:
+                dense_retriever.close()
+            except BaseException as cleanup_error:
+                raise error from cleanup_error
+            raise
 
     def search(self, query, limit=None, metadata_filter=None, rerank=False):
 

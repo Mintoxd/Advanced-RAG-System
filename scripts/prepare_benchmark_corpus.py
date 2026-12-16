@@ -1,16 +1,29 @@
 import sys
 import json
+import uuid
+import os
+import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from configs.benchmark_sources import BENCHMARK_SOURCES
 from src.ingestion.pipeline import IngestionPipeline
 from src.chunking.pipeline import ChunkingPipeline
-from src.embeddings.embedding_engine import EmbeddingEngine
-from src.embeddings.vector_store import VectorStore
+from src.embeddings.pipeline import EmbeddingPipeline
+from configs.qdrant_config import QDRANT_CONFIG
+from qdrant_client import QdrantClient
+from src.evaluation.benchmark_collection_lifecycle import (
+    BENCHMARK_COLLECTION,
+    STAGING_PREFIX,
+    cleanup_staging_collection,
+    promote_staging_collection,
+    validate_staging_collection,
+)
+from scripts.verify_benchmark_corpus import verify_manifest
 
 
 RAW_DATA_DIRECTORY = PROJECT_ROOT / "data" / "raw" / "benchmark_corpus"
@@ -26,23 +39,38 @@ GROUND_TRUTH_PATH = (
     EVALUATION_DIRECTORY / "retrieval_ground_truth.json"
 )
 
-BENCHMARK_COLLECTION = "advanced_rag_benchmark"
+APPLICATION_COLLECTION = "advanced_rag_documents"
 
 
 def save_json(data, file_path):
 
     file_path.parent.mkdir(parents=True, exist_ok=True)
-
-    with open(file_path, "w", encoding="utf-8") as file:
-        json.dump(data, file, indent=4, ensure_ascii=False)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=file_path.parent,
+            prefix=f"{file_path.name}.", suffix=".tmp", delete=False,
+        ) as file:
+            temporary_path = Path(file.name)
+            json.dump(data, file, indent=4, ensure_ascii=False)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary_path, file_path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def validate_source_files():
 
-    if not RAW_DATA_DIRECTORY.exists():
-        raise FileNotFoundError(
-            f"Benchmark directory not found: {RAW_DATA_DIRECTORY}"
-        )
+    if RAW_DATA_DIRECTORY.resolve() != (
+        PROJECT_ROOT / "data" / "raw" / "benchmark_corpus"
+    ).resolve():
+        raise ValueError("Benchmark input directory does not match the configured path.")
+
+    verified_paths = verify_manifest()
 
     pdf_files = {
         file.name
@@ -51,7 +79,10 @@ def validate_source_files():
 
     expected_files = set(BENCHMARK_SOURCES.keys())
 
+    verified_files = {path.name for path in verified_paths}
     missing_files = expected_files - pdf_files
+    if verified_files != expected_files:
+        raise ValueError("Verified benchmark files differ from the configured source inventory.")
     unexpected_files = pdf_files - expected_files
 
     if missing_files:
@@ -129,205 +160,179 @@ def build_retrieval_ground_truth():
     return ground_truth
 
 
-def main():
+def _index_staging_chunks(chunks, staging_name):
+    pipeline = None
+    operation_error = None
+    cleanup_error = None
+    stored_count = None
+    try:
+        pipeline = EmbeddingPipeline(collection_name=staging_name)
+        stored_count = pipeline.index_chunks(chunks)
+        if stored_count != len(chunks):
+            raise RuntimeError(
+                f"Expected {len(chunks)} stored chunks, got {stored_count}."
+            )
+    except BaseException as error:
+        operation_error = error
+    finally:
+        if pipeline is not None:
+            try:
+                pipeline.close()
+            except BaseException as error:
+                cleanup_error = error
+    if operation_error and cleanup_error:
+        raise BaseExceptionGroup(
+            "Staging indexing and resource cleanup both failed.",
+            [operation_error, cleanup_error],
+        )
+    if operation_error:
+        raise operation_error
+    if cleanup_error:
+        raise cleanup_error
+    return stored_count
 
+
+def _cleanup_stage_and_client(client, staging_name):
+    errors = []
+    if client is not None:
+        try:
+            cleanup_staging_collection(client, staging_name)
+        except BaseException as error:
+            errors.append(error)
+        try:
+            client.close()
+        except BaseException as error:
+            errors.append(error)
+    return errors
+
+
+def main():
     print("\n" + "=" * 60)
     print("ADVANCED RAG: BENCHMARK CORPUS PREPARATION")
     print("=" * 60)
 
-    # --------------------------------------------------
-    # 1. Validate benchmark files
-    # --------------------------------------------------
-
-    print("\n[1/6] Validating benchmark PDFs...")
-
+    # All input and dataset validation happens before any Qdrant client is opened.
+    print("\n[1/6] Validating benchmark PDFs and manifest...")
     expected_files = validate_source_files()
-
-    print(f"Found {len(expected_files)} expected PDF files.")
-
-    # --------------------------------------------------
-    # 2. Ingest documents
-    # --------------------------------------------------
+    print(f"Found {len(expected_files)} expected benchmark PDFs.")
 
     print("\n[2/6] Ingesting benchmark documents...")
-
     ingestion_pipeline = IngestionPipeline()
-
-    ingestion_result = ingestion_pipeline.process_directory(
-        RAW_DATA_DIRECTORY
-    )
-
-    if ingestion_result["failed_files"] > 0:
+    ingestion_results = [
+        ingestion_pipeline.process_file(RAW_DATA_DIRECTORY / filename)
+        for filename in expected_files
+    ]
+    failed_files = [result for result in ingestion_results if result["status"] != "success"]
+    if failed_files:
         raise RuntimeError(
-            f"Ingestion failed for "
-            f"{ingestion_result['failed_files']} files: "
-            f"{ingestion_result['errors']}"
+            f"Benchmark ingestion did not succeed for all files: {failed_files}; "
+            "active benchmark collection remains unchanged."
         )
-
-    documents = ingestion_result["processed_documents"]
-
+    documents = [
+        document for result in ingestion_results for document in result["documents"]
+    ]
     if not documents:
         raise RuntimeError("No documents were extracted.")
-
-    print(
-        f"Successfully processed "
-        f"{ingestion_result['successful_files']} files."
-    )
-
+    print(f"Successfully processed {len(ingestion_results)} files.")
     print(f"Extracted document pages: {len(documents)}")
 
-    # --------------------------------------------------
-    # 3. Attach stable source IDs
-    # --------------------------------------------------
-
-    print("\n[3/6] Assigning source IDs...")
-
+    print("\n[3/6] Assigning stable source IDs...")
     for document in documents:
-
         filename = document["metadata"]["filename"]
-
         if filename not in BENCHMARK_SOURCES:
-            raise ValueError(
-                f"No source ID registered for {filename}"
-            )
-
-        document["metadata"]["source_id"] = (
-            BENCHMARK_SOURCES[filename]
-        )
-
+            raise ValueError(f"No source ID registered for {filename}")
+        document["metadata"]["source_id"] = BENCHMARK_SOURCES[filename]
         document["metadata"]["source_filename"] = filename
 
-    # --------------------------------------------------
-    # 4. Chunk documents
-    # --------------------------------------------------
-
     print("\n[4/6] Chunking benchmark documents...")
-
-    chunking_pipeline = ChunkingPipeline(
-        strategy="recursive"
-    )
-
-    chunks = chunking_pipeline.process_documents(documents)
-
+    chunks = ChunkingPipeline(strategy="recursive").process_documents(documents)
     if not chunks:
         raise RuntimeError("No chunks were generated.")
-
-    chunk_ids = [
-        chunk["metadata"]["chunk_id"]
-        for chunk in chunks
-    ]
-
+    chunk_ids = [chunk["metadata"]["chunk_id"] for chunk in chunks]
     if len(chunk_ids) != len(set(chunk_ids)):
         raise ValueError("Duplicate chunk IDs detected.")
-
+    source_mapping = build_source_mapping(chunks)
+    empty_sources = [
+        details["filename"] for details in source_mapping.values()
+        if details["chunk_count"] == 0
+    ]
+    if empty_sources:
+        raise RuntimeError(f"No chunks were generated for benchmark sources: {empty_sources}")
     print(f"Generated {len(chunks)} chunks.")
 
-    # --------------------------------------------------
-    # 5. Generate embeddings and store in Qdrant
-    # --------------------------------------------------
+    # Dataset validity is established before a staging collection is created.
+    ground_truth = build_retrieval_ground_truth()
 
-    print("\n[5/6] Generating embeddings and storing chunks...")
-
-    embedding_engine = EmbeddingEngine()
-
-    vector_store = None
-
+    staging_name = f"{STAGING_PREFIX}{uuid.uuid4().hex}"
+    print(f"\n[5/6] Indexing isolated staging collection {staging_name}...")
+    client = None
+    operation_error = None
+    stored_count = None
     try:
-
-        vector_store = VectorStore(
-            collection_name=BENCHMARK_COLLECTION,
-            recreate=True
+        stored_count = _index_staging_chunks(chunks, staging_name)
+        client = QdrantClient(path=QDRANT_CONFIG["storage_path"])
+        validation = validate_staging_collection(client, staging_name, chunks)
+        if validation["point_count"] != len(chunks):
+            raise RuntimeError("Staging point validation returned an unexpected count.")
+        promoted = promote_staging_collection(
+            client, staging_name, chunks, active_name=BENCHMARK_COLLECTION
         )
+        if promoted["point_count"] != len(chunks):
+            raise RuntimeError("Promoted benchmark collection failed count validation.")
+    except BaseException as error:
+        operation_error = error
 
-        texts = [
-            chunk["content"]
-            for chunk in chunks
-        ]
-
-        vectors = embedding_engine.embed_documents(texts)
-
-        if len(vectors) != len(chunks):
-            raise RuntimeError(
-                "Embedding count does not match chunk count."
+    cleanup_errors = _cleanup_stage_and_client(client, staging_name)
+    if client is None:
+        # The indexing pipeline has already closed its client. Reopen only to
+        # remove a failed stage, and report explicitly if that cannot be done.
+        cleanup_client = None
+        try:
+            cleanup_client = QdrantClient(path=QDRANT_CONFIG["storage_path"])
+        except BaseException as error:
+            cleanup_errors.append(error)
+        else:
+            cleanup_errors.extend(
+                _cleanup_stage_and_client(cleanup_client, staging_name)
             )
-
-        stored_count = vector_store.store_chunks(
-            chunks,
-            vectors
+    if operation_error and cleanup_errors:
+        cleanup_group = BaseExceptionGroup(
+            "Benchmark staging cleanup failed.", cleanup_errors
         )
+        raise operation_error from cleanup_group
+    if operation_error:
+        raise operation_error
+    if cleanup_errors:
+        raise BaseExceptionGroup("Benchmark staging cleanup failed.", cleanup_errors)
 
-        print(f"Generated {len(vectors)} embeddings.")
-        print(f"Stored {stored_count} chunks in Qdrant.")
-
-    finally:
-
-        if vector_store is not None:
-            vector_store.close()
-
-    # --------------------------------------------------
-    # 6. Export source mappings and ground truth
-    # --------------------------------------------------
+    print(f"Promoted {promoted['point_count']} verified chunks to {BENCHMARK_COLLECTION}.")
 
     print("\n[6/6] Exporting evaluation mappings...")
-
-    source_mapping = build_source_mapping(chunks)
-
     mapping_output = {
         "collection_name": BENCHMARK_COLLECTION,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "total_sources": len(source_mapping),
         "total_chunks": len(chunks),
-        "sources": source_mapping
+        "sources": source_mapping,
     }
-
-    save_json(
-        mapping_output,
-        SOURCE_MAPPING_PATH
-    )
-
-    ground_truth = build_retrieval_ground_truth()
-
+    save_json(mapping_output, SOURCE_MAPPING_PATH)
     ground_truth_output = {
         "dataset_name": "Advanced RAG Benchmark Dataset",
         "total_questions": len(ground_truth),
-        "questions": ground_truth
+        "questions": ground_truth,
     }
-
-    save_json(
-        ground_truth_output,
-        GROUND_TRUTH_PATH
-    )
-
-    # --------------------------------------------------
-    # Final summary
-    # --------------------------------------------------
+    save_json(ground_truth_output, GROUND_TRUTH_PATH)
 
     print("\n" + "=" * 60)
     print("BENCHMARK CORPUS PREPARATION COMPLETE")
     print("=" * 60)
-
     print(f"Source documents: {len(source_mapping)}")
     print(f"Extracted pages: {len(documents)}")
     print(f"Generated chunks: {len(chunks)}")
     print(f"Stored vectors: {stored_count}")
     print(f"Evaluation questions: {len(ground_truth)}")
-
     print(f"\nQdrant collection: {BENCHMARK_COLLECTION}")
-
-    print("\nGenerated files:")
-    print(f"- {SOURCE_MAPPING_PATH}")
-    print(f"- {GROUND_TRUTH_PATH}")
-
-    print("\nSource-wise chunk counts:")
-
-    for source_id, details in source_mapping.items():
-
-        print(
-            f"{source_id}: "
-            f"{details['chunk_count']} chunks "
-            f"({details['filename']})"
-        )
-
+    print(f"\nGenerated files:\n- {SOURCE_MAPPING_PATH}\n- {GROUND_TRUTH_PATH}")
     print("\nAll benchmark preparation steps completed successfully.")
 
 

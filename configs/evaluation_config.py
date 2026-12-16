@@ -20,8 +20,8 @@ EVALUATION_CONFIG = {
         "mrr"
     ],
 
-    # Evaluation settings
-    "batch_size": 5,
+    # Evaluation currently processes one question at a time; there is no
+    # evaluation batch-size setting until batched execution is implemented.
 
     "enable_ragas": True,
 
@@ -29,7 +29,8 @@ EVALUATION_CONFIG = {
 
     "enable_latency_tracking": True,
 
-    "enable_cost_tracking": True,
+    # Cost calculation is unsupported. Evaluation reports this status without
+    # inferring a cost from token usage or provider pricing.
 
     # Output settings
     "output_directory": "reports/evaluation",
